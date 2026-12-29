@@ -7,9 +7,9 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script defer src="vendor/supabase.js"></script>
-  <script defer src="app.js?v=2"></script>
+  <script defer src="app.js?v=3"></script>
 </head>
 <body>
   <main id="gate">
@@ -81,6 +81,20 @@
       <button data-status="wish">想去</button>
     </div>
     <p class="note">住过的地方也计入去过的足迹。</p>
+    <section id="visit-details">
+      <div class="directory-title">
+        <h3>旅行日期 <span>选填</span></h3>
+        <button id="add-visit">＋ 添加行程</button>
+      </div>
+      <div id="visit-rows"></div>
+      <template id="visit-template">
+        <div class="visit-row">
+          <label>出发日期<input type="date" name="start"></label>
+          <label>返回日期<input type="date" name="end"></label>
+          <button class="remove-visit" aria-label="移除这次行程" title="移除这次行程">×</button>
+        </div>
+      </template>
+    </section>
     <div class="actions">
       <button id="remove">移除标记</button>
       <button id="save" class="primary">保存</button>

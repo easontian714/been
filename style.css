@@ -95,11 +95,31 @@ h2 { font-size: 19px; letter-spacing: -.02em; }
 .empty { color: var(--muted); text-align: center; padding: 36px 12px; line-height: 1.6; }
 footer { padding: 16px 0 25px; color: var(--muted); font-size: 12px; }
 footer a { color: inherit; }
-dialog { width: min(410px, 92vw); padding: 24px; color: inherit; }
+dialog { width: min(410px, 92vw); max-height: 90dvh; overflow-y: auto; padding: 24px; color: inherit; }
 dialog::backdrop { background: #0b322f66; }
 #close { font-size: 24px; width: 40px; height: 40px; }
 #place-title { font-size: 23px; }
 #place-info, .note { color: var(--muted); font-size: 14px; }
+.place .trip-date { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 3px; }
+#visit-details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 6px; }
+#visit-details h3 { margin: 0; font-size: 15px; }
+#visit-details h3 span { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 3px; }
+#add-visit { min-height: 42px; font-size: 14px; color: #19675e; padding: 0; }
+.visit-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 32px; gap: 8px; align-items: end; }
+.visit-row + .visit-row { margin-top: 14px; }
+.visit-row label { font-size: 13px; color: var(--muted); min-width: 0; }
+.visit-row input { display: block; min-width: 0; width: 100%; margin-top: 5px; height: 44px; border: 1px solid #cdd8d2; border-radius: 10px; padding: 5px; background: #fff; font-size: 16px; color: #173f3c; }
+.remove-visit { height: 44px; color: var(--muted); font-size: 21px; }
+.remove-visit:hover { color: #9b463c; }
+@media (max-width: 440px) {
+  dialog { padding: 18px; width: 95vw; }
+  .visit-row { gap: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)) 28px; }
+}
+@media (max-width: 375px) {
+  .visit-row { grid-template-columns: minmax(0, 1fr) 32px; }
+  .visit-row label { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; }
+  .remove-visit { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+}
 #choices { margin: 22px 0 12px; }
 #choices button { flex: 1; padding: 12px 4px; }
 .actions { margin-top: 24px; }

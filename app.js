@@ -18,7 +18,8 @@ const land = $('land');
 const editor = $('editor');
 const viewButtons = document.querySelectorAll('[data-view]');
 const choices = document.querySelectorAll('[data-status]');
-const visited = new Map();
+const footprints = new Map();
+const visitRows = $('visit-rows');
 let places = [];
 let byCode = new Map();
 let userId = null;
@@ -43,7 +44,8 @@ function gate(message, action) {
 function clearAccount() {
   generation++;
   userId = null;
-  visited.clear();
+  footprints.clear();
+  visitRows.replaceChildren();
   selected = null;
   saving = false;
   adding = false;
@@ -80,7 +82,7 @@ async function connect(session) {
       return;
     }
     const [result, data] = await Promise.all([
-      cloud.from('ilr_footprints').select('code,status').eq('user_id', user.id),
+      cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
       fetch('world.json').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
@@ -95,7 +97,7 @@ async function connect(session) {
       || a.name.localeCompare(b.name, 'zh-CN'));
     byCode = new Map(places.map(place => [place.code, place]));
     for (const row of result.data) {
-      if (byCode.has(row.code)) visited.set(row.code, row.status);
+      if (byCode.has(row.code)) footprints.set(row.code, row);
     }
     drawMap(data);
     fillOrigins();
@@ -169,7 +171,7 @@ function distanceTo(place) {
 }
 
 function matchesView(place) {
-  const status = visited.get(place.code);
+  const status = footprints.get(place.code)?.status;
   if (view === 'explore') return !status || status === 'wish';
   return status === view || (view === 'visited' && status === 'lived');
 }
@@ -211,7 +213,7 @@ function render() {
     const isActive = matchesView(place);
     for (const shape of place.shapes) {
       shape.classList.toggle('marked', isActive);
-      shape.classList.toggle('wish', exploring && visited.get(place.code) === 'wish');
+      shape.classList.toggle('wish', exploring && footprints.get(place.code)?.status === 'wish');
       shape.classList.toggle('dim', !!region && place.region !== region);
     }
   }
@@ -253,7 +255,13 @@ function renderList() {
     const text = document.createElement('span');
     text.textContent = place.name;
     const info = document.createElement('small');
-    const status = visited.get(place.code);
+    const { status, visits } = footprints.get(place.code) || {};
+    if (status !== 'wish' && visits?.length) {
+      const dates = document.createElement('span');
+      dates.className = 'trip-date';
+      dates.textContent = tripSummary(visits);
+      text.append(dates);
+    }
     if (exploring && matchesView(place)) {
       info.textContent = (status === 'wish' ? '想去 · ' : '') + distanceTo(place).toLocaleString() + ' km';
     } else if (adding || query || status !== view) {
@@ -305,7 +313,49 @@ for (const button of viewButtons) {
 
 function choose(status) {
   pendingStatus = status;
+  $('visit-details').hidden = status === 'wish';
   for (const button of choices) button.setAttribute('aria-pressed', button.dataset.status === status);
+}
+
+function tripSummary(visits) {
+  if (visits.length > 1) return visits.length + ' 次行程';
+  const { start, end } = visits[0];
+  if (!start) return end + ' 返回';
+  if (!end) return start + ' 出发';
+  if (start === end) return start + ' 当天往返';
+  return start + ' 至 ' + (start.slice(0, 4) === end.slice(0, 4) ? end.slice(5) : end);
+}
+
+function addVisit(visit = {}) {
+  const row = $('visit-template').content.firstElementChild.cloneNode(true);
+  const start = row.querySelector('[name=start]');
+  const end = row.querySelector('[name=end]');
+  start.value = visit.start || '';
+  end.value = visit.end || '';
+  const syncDates = () => {
+    end.min = start.value;
+    end.setCustomValidity(end.validity.rangeUnderflow ? '返回日期不能早于出发日期' : '');
+  };
+  start.oninput = end.oninput = syncDates;
+  syncDates();
+  row.querySelector('button').onclick = () => {
+    row.remove();
+    if (!visitRows.children.length) addVisit();
+  };
+  visitRows.append(row);
+  return start;
+}
+
+$('add-visit').onclick = () => addVisit().focus();
+
+function readVisits() {
+  const visits = [];
+  for (const row of visitRows.children) {
+    const [start, end] = row.querySelectorAll('input');
+    if (!start.reportValidity() || !end.reportValidity()) return null;
+    if (start.value || end.value) visits.push({ start: start.value || null, end: end.value || null });
+  }
+  return visits.sort((a, b) => (b.start || b.end).localeCompare(a.start || a.end));
 }
 
 function openEditor(place) {
@@ -317,9 +367,13 @@ function openEditor(place) {
     $('distance').textContent = '距' + $('origin').selectedOptions[0].text + '约 '
       + distanceTo(place).toLocaleString() + ' 公里（直线）';
   }
-  $('remove').hidden = !visited.has(place.code);
+  const existing = footprints.get(place.code);
+  $('remove').hidden = !existing;
   $('error').hidden = true;
-  choose(visited.get(place.code) || (view === 'explore' ? 'wish' : view));
+  visitRows.replaceChildren();
+  if (existing?.visits?.length) existing.visits.forEach(addVisit);
+  else addVisit();
+  choose(existing?.status || (view === 'explore' ? 'wish' : view));
   editor.showModal();
 }
 for (const button of choices) button.onclick = () => choose(button.dataset.status);
@@ -333,18 +387,22 @@ async function save(status) {
   const request = generation;
   const code = selected.code;
   const name = selected.name;
-  const buttons = editor.querySelectorAll('button');
+  // Switching to the wishlist hides past trips without erasing them.
+  const visits = status && status !== 'wish' ? readVisits() : footprints.get(code)?.visits || [];
+  if (!visits) return;
+  const record = { user_id: userId, code, status, visits };
+  const controls = editor.querySelectorAll('button, input');
   saving = true;
-  buttons.forEach(button => { button.disabled = true; });
+  controls.forEach(control => { control.disabled = true; });
   $('error').hidden = true;
   try {
     const result = status
-      ? await cloud.from('ilr_footprints').upsert({ user_id: userId, code, status }, { onConflict: 'user_id,code' }).select('code').single()
+      ? await cloud.from('ilr_footprints').upsert(record, { onConflict: 'user_id,code' }).select('code,status,visits').single()
       : await cloud.from('ilr_footprints').delete().eq('user_id', userId).eq('code', code);
     if (generation !== request) return;
     if (result.error) throw result.error;
-    if (status) visited.set(code, status);
-    else visited.delete(code);
+    if (status) footprints.set(code, result.data);
+    else footprints.delete(code);
     editor.close();
     if (!adding) resetSearch();
     render();
@@ -356,7 +414,7 @@ async function save(status) {
     }
   } finally {
     if (request === generation) saving = false;
-    buttons.forEach(button => { button.disabled = false; });
+    editor.querySelectorAll('button, input').forEach(control => { control.disabled = false; });
   }
 }
 
