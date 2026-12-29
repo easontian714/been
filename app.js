@@ -47,12 +47,13 @@ function clearAccount() {
   userId = null;
   footprints.clear();
   $('only-wish').checked = false;
+  $('entry-type').value = '';
   visitRows.replaceChildren();
   selected = null;
   saving = false;
   adding = false;
   if (editor.open) editor.close();
-  document.body.classList.remove('expanded', 'exploring');
+  document.body.classList.remove('expanded', 'exploring', 'filtered');
   $('notice').hidden = true;
   $('email').textContent = '';
   $('list').replaceChildren();
@@ -62,6 +63,8 @@ function clearAccount() {
   $('place-title').textContent = '';
   $('place-info').textContent = '';
   $('distance').textContent = '';
+  $('entry-rules').replaceChildren();
+  $('entry-title').textContent = '';
   $('hint').hidden = true;
   land.replaceChildren();
   region = '';
@@ -85,7 +88,7 @@ async function connect(session) {
     }
     const [result, data] = await Promise.all([
       cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
-      fetch('world.json?v=4').then(response => {
+      fetch('world.json?v=7').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
       })
@@ -97,6 +100,7 @@ async function connect(session) {
     $('email').title = user.email;
     places = data.places.sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region)
       || a.name.localeCompare(b.name, 'zh-CN'));
+    loadEntryRules();
     byCode = new Map(places.map(place => [place.code, place]));
     for (const row of result.data) {
       if (row.status === 'lived') row.status = 'visited';
@@ -143,6 +147,15 @@ cloud.auth.onAuthStateChange((event, session) => {
   // Do not make further auth calls inside the Supabase auth callback.
   setTimeout(() => connect(session), 0);
 });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !userId || !places.length) return;
+  const day = new Date().toISOString().slice(0, 10);
+  if (places.some(place => place.rules?.some(rule => rule.until && rule.until < day))) {
+    loadEntryRules();
+    render();
+    if (editor.open) showEntryDetails(selected);
+  }
+});
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
 });
@@ -160,7 +173,7 @@ function fillOrigins() {
   }
   const group = document.createElement('optgroup');
   group.label = '国家和地区';
-  for (const place of places) group.append(new Option(place.name, place.code));
+  for (const place of places) group.append(new Option(displayName(place), place.code));
   $('origin').append(group);
 }
 
@@ -173,9 +186,49 @@ function distanceTo(place) {
   return Math.round(12742 * Math.asin(Math.sqrt(Math.min(1, h))));
 }
 
+const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签' };
+
+function loadEntryRules() {
+  const day = new Date().toISOString().slice(0, 10);
+  for (const place of places) {
+    place.rules = typeof entryGuide === 'function' ? entryGuide(place.code, day) : [];
+    place.entryKeys = [...new Set(place.rules.flatMap(rule => rule.keys))];
+  }
+}
+
+function matchesEntry(place) {
+  const key = $('entry-type').value;
+  if (!key) return true;
+  return key === 'any' ? place.entryKeys.length > 0 : place.entryKeys.includes(key);
+}
+
+function showEntryDetails(place) {
+  const section = $('entry-detail');
+  const rules = $('entry-rules');
+  rules.replaceChildren();
+  section.open = view === 'explore' && place.rules.length > 0;
+  $('entry-title').textContent = place.rules.length ? '入境参考 · ' +
+    place.entryKeys.map(key => entryLabels[key]).join(' / ') : '入境参考 · 尚未收录';
+  if (!place.rules.length) rules.textContent = '暂无已核对的入境方式，不能据此判断是否需要签证。';
+  for (const rule of place.rules) {
+    const row = document.createElement('p');
+    const title = document.createElement('strong');
+    const direct = rule.keys.includes('cn') || rule.keys.includes('zone');
+    title.textContent = direct ? entryLabels[rule.keys[0]] :
+      '凭' + rule.keys.map(key => entryLabels[key]).join('或') + '（有条件）';
+    const link = document.createElement('a');
+    link.href = rule.source;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = '官方说明 ↗';
+    row.append(title, rule.note, rule.until ? ' 政策截至 ' + rule.until + '。 ' : ' ', link);
+    rules.append(row);
+  }
+}
+
 function matchesView(place) {
   const status = footprints.get(place.code)?.status;
-  if (view === 'explore') return status === 'wish' || (!$('only-wish').checked && !status);
+  if (view === 'explore') return matchesEntry(place) && (status === 'wish' || (!$('only-wish').checked && !status));
   return status === view;
 }
 
@@ -186,6 +239,11 @@ function renderLegend() {
       : [['explore', '没去过'], ['past', '去过'], ['wish', '想去'], ['origin', '出发地']];
   } else if (places.some(place => footprints.get(place.code)?.status === 'wish')) {
     entries.push(['wish', '想去']);
+  }
+  if (view === 'explore' && $('entry-type').value) {
+    entries = $('only-wish').checked ? [['wish', '想去且符合筛选']] :
+      [['explore', '符合筛选'], ['wish', '想去且符合筛选']];
+    entries.push(['origin', '出发地']);
   }
   $('legend').replaceChildren(...entries.map(([key, label]) => {
     const item = document.createElement('span');
@@ -204,7 +262,12 @@ function render() {
   document.body.classList.toggle('exploring', exploring);
   $('wish-filter').hidden = !exploring;
   $('origin-group').hidden = !exploring;
-  $('scope-label').textContent = wishesOnly ? '想去' : labels[view];
+  $('entry-note').hidden = !exploring;
+  $('entry-filter').hidden = !exploring || typeof entryGuide !== 'function';
+  if (typeof entryGuide !== 'function') $('entry-note').textContent = '入境参考暂时无法加载，仍可浏览足迹。';
+  const filtered = exploring && !!$('entry-type').value;
+  document.body.classList.toggle('filtered', filtered);
+  $('scope-label').textContent = filtered ? '筛选结果' : wishesOnly ? '想去' : labels[view];
   $('total').textContent = region ? scope.length : active.filter(place => place.country).length;
   $('unit').textContent = region ? '个地点' : '个国家';
   $('detail').textContent = region
@@ -239,7 +302,7 @@ function render() {
     const isActive = matchesView(place);
     for (const shape of place.shapes) {
       shape.classList.toggle('marked', isActive);
-      shape.classList.toggle('wish', footprints.get(place.code)?.status === 'wish');
+      shape.classList.toggle('wish', (!exploring || isActive) && footprints.get(place.code)?.status === 'wish');
       shape.classList.toggle('dim', !!region && place.region !== region);
     }
   }
@@ -247,7 +310,12 @@ function render() {
   renderList();
 }
 
+function displayName(place) {
+  return place.name + (place.country ? '' : '（地区）');
+}
+
 function flag(code) {
+  if (byCode.get(code)?.localCode) return '📍';
   return String.fromCodePoint(...Array.from(code, c => 127397 + c.charCodeAt(0)));
 }
 
@@ -293,8 +361,25 @@ function renderList() {
     icon.textContent = flag(place.code);
     const text = document.createElement('span');
     text.textContent = place.name;
+    if (!place.country) {
+      const suffix = document.createElement('span');
+      suffix.className = 'territory';
+      suffix.textContent = '（地区）';
+      text.append(suffix);
+    }
     const info = document.createElement('small');
     const { status, visits } = footprints.get(place.code) || {};
+    if ((exploring || overview) && status !== 'visited' && place.entryKeys.length) {
+      const badges = document.createElement('span');
+      badges.className = 'entry-badges';
+      for (const key of place.entryKeys) {
+        const tag = document.createElement('span');
+        tag.className = 'entry-' + key;
+        tag.textContent = key === 'sch' && place.rules.some(rule => rule.note.startsWith('特殊条件')) ? '限特定法签' : entryLabels[key];
+        badges.append(tag);
+      }
+      text.append(badges);
+    }
     if (overview && !status) button.classList.add('unvisited');
     if (status === 'wish') button.classList.add('wanted');
     if (status !== 'wish' && visits?.length) {
@@ -332,7 +417,7 @@ function renderList() {
   if (!results.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = query ? '没有匹配的地点' : exploring && $('only-wish').checked
+    empty.textContent = query || (exploring && $('entry-type').value) ? '没有匹配的地点' : exploring && $('only-wish').checked
       ? '还没有想去的地方。点选地图上的地点，标记为「想去」。' : exploring ? '这里的地点你都去过了！' : '这里还没有标记，试试点选地图或搜索。';
     list.append(empty);
   }
@@ -356,12 +441,14 @@ $('add').onclick = () => {
   render();
   if (open) $('search').focus();
 };
+$('entry-type').onchange = () => { resetSearch(); render(); };
 $('only-wish').onchange = () => { resetSearch(); render(); };
 $('origin').onchange = () => { updatePins(); renderList(); };
 for (const button of viewButtons) {
   button.onclick = () => {
     if (view === button.dataset.view) return;
     view = button.dataset.view;
+    $('entry-type').value = '';
     $('only-wish').checked = false;
     resetSearch();
     render();
@@ -418,8 +505,9 @@ function readVisits() {
 function openEditor(place) {
   clearHighlight();
   selected = place;
-  $('place-title').textContent = flag(place.code) + ' ' + place.name;
-  $('place-info').textContent = place.en + ' · ' + place.region + (place.country ? '' : ' · 地区');
+  showEntryDetails(place);
+  $('place-title').textContent = flag(place.code) + ' ' + displayName(place);
+  $('place-info').textContent = place.en + ' · ' + place.region;
   $('distance').hidden = view !== 'explore';
   if (view === 'explore') {
     $('distance').textContent = '距' + $('origin').selectedOptions[0].text + '约 '
@@ -483,7 +571,10 @@ function svg(tag, attributes) {
 }
 
 function drawMap(data) {
-  land.append(svg('path', { d: data.grid, class: 'grid' }), svg('path', { d: data.extras }));
+  land.append(svg('path', { d: data.grid, class: 'grid' }));
+  for (const landmark of data.landmarks) {
+    land.append(svg('path', { d: landmark.path, 'data-landmark': landmark.name }));
+  }
   const dots = [];
   for (const place of places) {
     place.shapes = [];
@@ -507,7 +598,8 @@ let preview = null;
 
 function clearHighlight(place) {
   if (!preview || (place && place !== preview.place)) return;
-  const { shapes, previousPan } = preview;
+  const { shapes, previousPan, timer } = preview;
+  clearTimeout(timer);
   preview = null;
   $('locator').hidden = true;
   for (const shape of shapes) shape.classList.remove('focused');
@@ -536,8 +628,10 @@ function highlight(place) {
   const y = target.y - box.top;
   marker.style.left = x + 'px';
   marker.style.top = y + 'px';
-  label.textContent = flag(place.code) + ' ' + place.name + (place.country ? '' : ' · 地区');
+  label.textContent = flag(place.code) + ' ' + displayName(place);
   marker.hidden = false;
+  // Clear both the overlay and the country tint even if the pointer stays put.
+  preview.timer = setTimeout(() => clearHighlight(place), 2200);
   const left = Math.max(6, Math.min(x - label.offsetWidth / 2, box.width - label.offsetWidth - 6));
   label.style.left = (left - x) + 'px';
   label.style.top = (y < label.offsetHeight + 28 ? 22 : -label.offsetHeight - 22) + 'px';
@@ -621,6 +715,11 @@ function renderNames(unit) {
       group.append(line);
     }
     const node = svg('text', { x: x / unit, y: y / unit, 'data-code': place.code });
+    // Let the underlying shape handle pointer hits when a long label can
+    // cover a neighbour, while keeping displaced island labels clickable.
+    if (!dy && places.some(other => other !== place &&
+      Math.abs(other.x * unit - x) < half && Math.abs(other.y * unit - y) < 10)) continue;
+    if (!dy && place.area * unit * unit < 2 * half * 24) node.setAttribute('pointer-events', 'none');
     node.textContent = place.name;
     group.append(node);
     occupied.push({ x, y, half });
@@ -693,10 +792,11 @@ world.onpointermove = event => {
   if (!pointers.has(event.pointerId)) {
     if (event.pointerType === 'touch') return;
     const place = byCode.get(event.target.dataset.code);
-    $('hint').hidden = !place;
-    if (place) {
-      const status = footprints.get(place.code)?.status;
-      $('hint').textContent = place.name + ' · ' + (labels[status] || '没去过');
+    const landmark = event.target.dataset.landmark;
+    $('hint').hidden = !place && !landmark;
+    if (place || landmark) {
+      const status = footprints.get(place?.code)?.status;
+      $('hint').textContent = landmark || displayName(place) + ' · ' + (labels[status] || '没去过');
       const box = world.getBoundingClientRect();
       $('hint').style.left = Math.max(4, Math.min(box.width - $('hint').offsetWidth - 4, event.clientX - box.left + 14)) + 'px';
       $('hint').style.top = Math.max(5, event.clientY - box.top - 36) + 'px';
@@ -723,6 +823,7 @@ world.onpointerup = event => {
   const target = document.elementFromPoint(event.clientX, event.clientY);
   const place = byCode.get(target?.dataset.code);
   if (place) openEditor(place);
+  else if (target?.dataset.landmark) notify(target.dataset.landmark);
 };
 world.onpointercancel = event => {
   pointers.delete(event.pointerId);

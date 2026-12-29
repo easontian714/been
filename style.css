@@ -205,8 +205,8 @@ body.expanded { overflow: hidden; }
   .place small { font-size: 12px; }
   .flag { font-size: 20px; }
 }
-#origin-group { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 14px; }
-#origin { font: inherit; color: inherit; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); flex: 1; min-width: 0; }
+#origin-group, #entry-filter { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 14px; font-size: 14px; }
+#origin, #entry-type { font: inherit; color: inherit; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); flex: 1; min-width: 0; }
 #distance { margin-top: 10px; color: var(--muted); font-size: 14px; }
 .exploring #land { fill: #fff9ea; stroke: #b1c8bd; }
 .exploring #land .marked { stroke: #e2f5f0; }
@@ -216,13 +216,15 @@ body.expanded { overflow: hidden; }
   font-weight: 600; text-anchor: middle; dominant-baseline: central;
 }
 #land .origin { fill: #133f3c; stroke-width: 2; pointer-events: none; }
-#land [data-code]:hover { fill: #226f69; stroke: white; }
+#land [data-landmark]:hover, #land [data-code]:hover { fill: #226f69; stroke: white; }
 #land .focused { fill: #ec5436; stroke: white; opacity: 1; }
 #land circle.local { stroke: #fff; stroke-width: 1.3; }
 #land circle.local:not(.marked):not(.wish):not(.focused) { fill: #537770; }
 #map-names line { stroke: #34645e; stroke-width: 1; vector-effect: non-scaling-stroke; }
 #land #map-names .focused { visibility: hidden; }
-#locator { position: absolute; pointer-events: none; z-index: 1; }
+#locator { position: absolute; pointer-events: none; z-index: 1; animation: fade-locator .2s ease-out 2s forwards; }
+@keyframes fade-locator { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #locator { animation: none; } }
 #locator::before, #locator::after {
   position: absolute; content: ""; transform: translate(-50%, -50%);
   border: 2px solid #fff; border-radius: 50%;
@@ -247,4 +249,26 @@ body.expanded { overflow: hidden; }
   .views button { font-size: 14px; padding: 10px 3px; }
   .exploring #list { grid-template-columns: 1fr; }
   .exploring .map-caption { flex-wrap: wrap; gap: 6px; }
+}
+
+#entry-filter { margin-top: 9px; }
+#entry-note { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.entry-badges { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
+.entry-badges span { padding: 2px 5px; font-size: 11px; line-height: 1.3; font-weight: 500; color: #75531f; background: #fbefda; border-radius: 5px; }
+.entry-badges .entry-cn { color: #11604c; background: #dbf3e8; }
+.entry-badges .entry-zone { color: #335e95; background: #e6eefc; }
+.exploring .place small { flex-shrink: 0; }
+.filtered #land { fill: #b6c8c4; }
+#entry-detail { margin-top: 15px; padding: 11px 12px; background: #eff4ef; border-radius: 10px; font-size: 13px; line-height: 1.6; }
+#entry-title { font-weight: 600; cursor: pointer; }
+#entry-rules, #entry-rules p + p { margin-top: 8px; }
+#entry-rules strong { display: block; }
+#entry-rules a { color: #175f55; white-space: nowrap; }
+#entry-detail > p { color: var(--muted); font-size: 12px; margin-top: 7px; }
+
+.territory { font-size: .82em; color: var(--muted); white-space: nowrap; font-weight: 400; }
+#close { flex-shrink: 0; }
+.place > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  #entry-type, #origin { font-size: 16px; }
 }
