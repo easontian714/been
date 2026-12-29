@@ -7,10 +7,10 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=7"></script>
-  <script defer src="app.js?v=7"></script>
+  <script defer src="app.js?v=8"></script>
 </head>
 <body>
   <main id="gate">
@@ -94,11 +94,10 @@
     <details id="entry-detail">
       <summary id="entry-title"></summary>
       <div id="entry-rules"></div>
-      <p>仅供中国普通护照短期旅游初筛，部分目的地尚未收录。2026-12-29 查阅，出行前请复核官方规定及过境要求。</p>
     </details>
     <div id="choices">
-      <button data-status="visited">去过</button>
       <button data-status="wish">想去</button>
+      <button data-status="visited">去过</button>
     </div>
     <section id="visit-details">
       <div class="directory-title">
@@ -108,9 +107,10 @@
       <div id="visit-rows"></div>
       <template id="visit-template">
         <div class="visit-row">
-          <label>出发日期<input type="date" name="start"></label>
-          <label>返回日期<input type="date" name="end"></label>
+          <label><span>出发日期</span><input type="date" name="start"></label>
+          <label><span>返回日期</span><input type="date" name="end"></label>
           <button class="remove-visit" aria-label="移除这次行程" title="移除这次行程">×</button>
+          <label class="month-only"><input type="checkbox">只记月份</label>
         </div>
       </template>
     </section>

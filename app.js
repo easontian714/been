@@ -461,9 +461,19 @@ function choose(status) {
   for (const button of choices) button.setAttribute('aria-pressed', button.dataset.status === status);
 }
 
+function isMonth(value) {
+  return /^\d{4}-\d{2}$/.test(value);
+}
+
 function tripSummary(visits) {
   if (visits.length > 1) return visits.length + ' 次行程';
   const { start, end } = visits[0];
+  if (isMonth(start || end)) {
+    const month = value => value.slice(0, 4) + '年' + Number(value.slice(5)) + '月';
+    if (!start) return month(end) + ' 返回';
+    if (!end || start === end) return month(start);
+    return month(start) + ' 至 ' + month(end);
+  }
   if (!start) return end + ' 返回';
   if (!end) return start + ' 出发';
   if (start === end) return start + ' 当天往返';
@@ -474,14 +484,46 @@ function addVisit(visit = {}) {
   const row = $('visit-template').content.firstElementChild.cloneNode(true);
   const start = row.querySelector('[name=start]');
   const end = row.querySelector('[name=end]');
-  start.value = visit.start || '';
-  end.value = visit.end || '';
+  const monthly = row.querySelector('.month-only input');
+  monthly.checked = isMonth(visit.start || visit.end);
   const syncDates = () => {
     end.min = start.value;
-    end.setCustomValidity(end.validity.rangeUnderflow ? '返回日期不能早于出发日期' : '');
+    const reversed = end.value && end.value < start.value;
+    end.setCustomValidity(reversed ? '返回时间不能早于出发时间' : '');
+  };
+  // Keep both drafts while editing. A known month never implies a particular day.
+  const drafts = { date: {}, month: {} };
+  let precision = monthly.checked ? 'month' : 'date';
+  drafts[precision] = { ...visit };
+  function showDates() {
+    for (const field of [start, end]) {
+      const label = field === start ? '出发' : '返回';
+      field.parentElement.querySelector('span').textContent = label + (monthly.checked ? '月份' : '日期');
+      field.type = precision;
+      if (field.type === 'text') {
+        field.placeholder = 'YYYY-MM';
+        field.pattern = '[0-9]{4}-(0[1-9]|1[0-2])';
+      }
+      field.value = drafts[precision][field.name] || '';
+    }
+    syncDates();
+  }
+  monthly.onchange = () => {
+    for (const field of [start, end]) {
+      const key = field.name;
+      if (precision === 'date' && field.value !== (drafts.date[key] || '')) {
+        drafts.month[key] = field.value.slice(0, 7);
+      }
+      if (precision === 'month' && drafts.date[key]?.slice(0, 7) !== field.value) {
+        drafts.date[key] = '';
+      }
+      drafts[precision][key] = field.value;
+    }
+    precision = monthly.checked ? 'month' : 'date';
+    showDates();
   };
   start.oninput = end.oninput = syncDates;
-  syncDates();
+  showDates();
   row.querySelector('button').onclick = () => {
     row.remove();
     if (!visitRows.children.length) addVisit();
@@ -495,7 +537,7 @@ $('add-visit').onclick = () => addVisit().focus();
 function readVisits() {
   const visits = [];
   for (const row of visitRows.children) {
-    const [start, end] = row.querySelectorAll('input');
+    const [start, end] = row.querySelectorAll('input[name]');
     if (!start.reportValidity() || !end.reportValidity()) return null;
     if (start.value || end.value) visits.push({ start: start.value || null, end: end.value || null });
   }
@@ -519,7 +561,7 @@ function openEditor(place) {
   visitRows.replaceChildren();
   if (existing?.visits?.length) existing.visits.forEach(addVisit);
   else addVisit();
-  choose(existing?.status || (view === 'explore' ? 'wish' : view));
+  choose(existing?.status ?? 'wish');
   editor.showModal();
 }
 for (const button of choices) button.onclick = () => choose(button.dataset.status);
@@ -598,12 +640,11 @@ let preview = null;
 
 function clearHighlight(place) {
   if (!preview || (place && place !== preview.place)) return;
-  const { shapes, previousPan, timer } = preview;
+  const { shapes, timer } = preview;
   clearTimeout(timer);
   preview = null;
   $('locator').hidden = true;
   for (const shape of shapes) shape.classList.remove('focused');
-  if (previousPan) setMap(scale, previousPan.x, previousPan.y);
 }
 
 function highlight(place) {
@@ -617,7 +658,6 @@ function highlight(place) {
   // Keep the current zoom. Only move the map for a target outside the visible area.
   if (target.x < box.left + 16 || target.x > box.right - 16 ||
       target.y < box.top + 16 || target.y > box.bottom - 16) {
-    preview.previousPan = { ...pan };
     setMap(scale, scale * (center.x - place.x), scale * (center.y - place.y));
     target = point.matrixTransform(land.getScreenCTM());
   }

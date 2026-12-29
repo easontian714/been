@@ -133,7 +133,9 @@ dialog::backdrop { background: #0b322f66; }
 .visit-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 32px; gap: 8px; align-items: end; }
 .visit-row + .visit-row { margin-top: 14px; }
 .visit-row label { font-size: 13px; color: var(--muted); min-width: 0; }
-.visit-row input { display: block; min-width: 0; width: 100%; margin-top: 5px; height: 44px; border: 1px solid #cdd8d2; border-radius: 10px; padding: 5px; background: #fff; font-size: 16px; color: #173f3c; }
+.visit-row input[name] { display: block; min-width: 0; width: 100%; margin-top: 5px; height: 44px; border: 1px solid #cdd8d2; border-radius: 10px; padding: 5px; background: #fff; font-size: 16px; color: #173f3c; }
+.visit-row label.month-only { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-height: 32px; justify-self: start; cursor: pointer; }
+.month-only input { margin: 0; width: 16px; height: 16px; accent-color: #144e48; }
 .remove-visit { height: 44px; color: var(--muted); font-size: 21px; }
 .remove-visit:hover { color: #9b463c; }
 @media (max-width: 440px) {
@@ -264,7 +266,6 @@ body.expanded { overflow: hidden; }
 #entry-rules, #entry-rules p + p { margin-top: 8px; }
 #entry-rules strong { display: block; }
 #entry-rules a { color: #175f55; white-space: nowrap; }
-#entry-detail > p { color: var(--muted); font-size: 12px; margin-top: 7px; }
 
 .territory { font-size: .82em; color: var(--muted); white-space: nowrap; font-weight: 400; }
 #close { flex-shrink: 0; }
