@@ -42,6 +42,7 @@ function gate(message, action) {
 }
 
 function clearAccount() {
+  clearHighlight();
   generation++;
   userId = null;
   footprints.clear();
@@ -251,6 +252,7 @@ function flag(code) {
 }
 
 function renderList() {
+  clearHighlight();
   const list = $('list');
   const query = $('search').value.trim().toLowerCase();
   const exploring = view === 'explore';
@@ -317,8 +319,14 @@ function renderList() {
     button.append(icon, text);
     if (info.textContent) button.append(info);
     button.onclick = () => openEditor(place);
-    button.onpointerenter = () => highlight(place, true);
-    button.onpointerleave = () => highlight(place, false);
+    button.onpointerenter = event => {
+      if (event.pointerType !== 'touch') highlight(place);
+    };
+    button.onpointerleave = () => clearHighlight(place);
+    button.onfocus = () => {
+      if (button.matches(':focus-visible')) highlight(place);
+    };
+    button.onblur = () => clearHighlight(place);
     list.append(button);
   }
   if (!results.length) {
@@ -408,9 +416,10 @@ function readVisits() {
 }
 
 function openEditor(place) {
+  clearHighlight();
   selected = place;
   $('place-title').textContent = flag(place.code) + ' ' + place.name;
-  $('place-info').textContent = place.en + ' · ' + place.region;
+  $('place-info').textContent = place.en + ' · ' + place.region + (place.country ? '' : ' · 地区');
   $('distance').hidden = view !== 'explore';
   if (view === 'explore') {
     $('distance').textContent = '距' + $('origin').selectedOptions[0].text + '约 '
@@ -494,9 +503,47 @@ function drawMap(data) {
     svg('circle', { class: 'origin', id: 'start-pin' }));
 }
 
-function highlight(place, on) {
-  for (const shape of place.shapes) shape.classList.toggle('focused', on);
+let preview = null;
+
+function clearHighlight(place) {
+  if (!preview || (place && place !== preview.place)) return;
+  const { shapes, previousPan } = preview;
+  preview = null;
+  $('locator').hidden = true;
+  for (const shape of shapes) shape.classList.remove('focused');
+  if (previousPan) setMap(scale, previousPan.x, previousPan.y);
 }
+
+function highlight(place) {
+  clearHighlight();
+  if (editor.open) return;
+  const box = world.getBoundingClientRect();
+  const point = new DOMPoint(place.x, place.y);
+  let target = point.matrixTransform(land.getScreenCTM());
+  const shapes = [...place.shapes, ...$('map-names').querySelectorAll('[data-code="' + place.code + '"]')];
+  preview = { place, shapes };
+  // Keep the current zoom. Only move the map for a target outside the visible area.
+  if (target.x < box.left + 16 || target.x > box.right - 16 ||
+      target.y < box.top + 16 || target.y > box.bottom - 16) {
+    preview.previousPan = { ...pan };
+    setMap(scale, scale * (center.x - place.x), scale * (center.y - place.y));
+    target = point.matrixTransform(land.getScreenCTM());
+  }
+  for (const shape of shapes) shape.classList.add('focused');
+  const marker = $('locator');
+  const label = $('locator-name');
+  const x = target.x - box.left;
+  const y = target.y - box.top;
+  marker.style.left = x + 'px';
+  marker.style.top = y + 'px';
+  label.textContent = flag(place.code) + ' ' + place.name + (place.country ? '' : ' · 地区');
+  marker.hidden = false;
+  const left = Math.max(6, Math.min(x - label.offsetWidth / 2, box.width - label.offsetWidth - 6));
+  label.style.left = (left - x) + 'px';
+  label.style.top = (y < label.offsetHeight + 28 ? 22 : -label.offsetHeight - 22) + 'px';
+}
+
+window.addEventListener('blur', () => clearHighlight());
 
 const center = { x: 600, y: 312 };
 let scale = 1;
@@ -560,7 +607,12 @@ function renderNames() {
     occupied.push({ x, y, half });
   }
 }
-new ResizeObserver(renderNames).observe(world);
+new ResizeObserver(() => {
+  const place = preview?.place;
+  clearHighlight();
+  renderNames();
+  if (place) highlight(place);
+}).observe(world);
 
 function resetMap() { setMap(1, 0, 0); }
 function zoomAt(factor, start, end = start) {
@@ -581,6 +633,7 @@ $('enlarge').onclick = () => zoomAt(1.6, center);
 $('shrink').onclick = () => zoomAt(1 / 1.6, center);
 $('reset').onclick = () => { region = ''; resetSearch(); render(); resetMap(); };
 $('expand').onclick = () => {
+  clearHighlight();
   const expanded = document.body.classList.toggle('expanded');
   const title = expanded ? '退出全屏' : '全屏地图';
   $('expand').textContent = expanded ? '×' : '⛶';
@@ -609,6 +662,7 @@ world.addEventListener('touchstart', keepMultiTouchOnMap, { passive: false });
 world.addEventListener('touchmove', keepMultiTouchOnMap, { passive: false });
 
 world.onpointerdown = event => {
+  clearHighlight();
   if (event.button !== 0) return;
   if (!pointers.size) dragged = false;
   pointers.set(event.pointerId, point(event));

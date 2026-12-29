@@ -7,9 +7,9 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <script defer src="vendor/supabase.js"></script>
-  <script defer src="app.js?v=4"></script>
+  <script defer src="app.js?v=5"></script>
 </head>
 <body>
   <main id="gate">
@@ -47,6 +47,9 @@
           </div>
           <button id="expand" aria-label="全屏地图" title="全屏地图">⛶</button>
           <div id="hint" hidden></div>
+          <div id="locator" hidden aria-hidden="true">
+            <div id="locator-name"></div>
+          </div>
         </div>
         <div class="map-caption"><span id="legend"></span><span>点选地点 · 双指拖动或缩放</span></div>
         <div id="regions" aria-label="按洲查看"></div>

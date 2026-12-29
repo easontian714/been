@@ -216,7 +216,30 @@ body.expanded { overflow: hidden; }
   font-weight: 600; text-anchor: middle; dominant-baseline: central;
 }
 #land .origin { fill: #133f3c; stroke-width: 2; pointer-events: none; }
-#land .focused, #land [data-code]:hover { fill: #226f69; stroke: white; }
+#land [data-code]:hover { fill: #226f69; stroke: white; }
+#land .focused { fill: #ec5436; stroke: white; opacity: 1; }
+#land #map-names text.focused { visibility: hidden; }
+#locator { position: absolute; pointer-events: none; z-index: 1; }
+#locator::before, #locator::after {
+  position: absolute; content: ""; transform: translate(-50%, -50%);
+  border: 2px solid #fff; border-radius: 50%;
+}
+#locator::before {
+  width: 30px; height: 30px; background: #ed51322b;
+  box-shadow: 0 0 0 2px #e84324, 0 2px 8px #163d3655;
+}
+#locator::after { width: 10px; height: 10px; background: #e84324; }
+#locator-name {
+  position: absolute; white-space: nowrap; padding: 7px 11px; font-weight: 600;
+  font-size: 14px; color: #fff; background: #123d3b; border-radius: 9px;
+  box-shadow: 0 3px 10px #102c2940;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #locator::before { animation: locate .3s ease-out; }
+  @keyframes locate {
+    from { transform: translate(-50%, -50%) scale(1.7); opacity: .3; }
+  }
+}
 @media (max-width: 620px) {
   .views button { font-size: 14px; padding: 10px 3px; }
   .exploring #list { grid-template-columns: 1fr; }
