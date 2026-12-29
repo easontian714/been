@@ -7,9 +7,9 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <script defer src="vendor/supabase.js"></script>
-  <script defer src="app.js?v=3"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
   <main id="gate">
@@ -26,13 +26,11 @@
     </header>
     <section class="overview">
       <div class="summary" aria-live="polite">
-        <span><strong id="total"></strong><span id="unit"></span></span>
+        <span><span id="scope-label"></span><strong id="total"></strong><span id="unit"></span></span>
         <span id="detail"></span>
       </div>
       <div class="views" role="group" aria-label="足迹类型">
-        <button data-view="visited" aria-pressed="true">去过</button>
-        <button data-view="lived" aria-pressed="false">住过</button>
-        <button data-view="wish" aria-pressed="false">想去</button>
+        <button data-view="visited" aria-pressed="true">足迹地图</button>
         <button data-view="explore" aria-pressed="false">找下一站</button>
       </div>
     </section>
@@ -56,6 +54,7 @@
       <section class="directory">
         <div class="directory-title">
           <h2 id="list-title">去过的地方</h2>
+          <label id="wish-filter" hidden><input id="only-wish" type="checkbox">只看想去</label>
           <button class="primary" id="add">＋ 标记地点</button>
         </div>
         <div id="origin-group" hidden>
@@ -77,10 +76,8 @@
     <p id="distance" hidden></p>
     <div id="choices">
       <button data-status="visited">去过</button>
-      <button data-status="lived">住过</button>
       <button data-status="wish">想去</button>
     </div>
-    <p class="note">住过的地方也计入去过的足迹。</p>
     <section id="visit-details">
       <div class="directory-title">
         <h3>旅行日期 <span>选填</span></h3>

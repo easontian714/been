@@ -4,8 +4,8 @@ const cloud = supabase.createClient(
   'sb_publishable_vdYBIgEmwnEhOU9zR2jmUg_ZlcbFRBf'
 );
 const regions = ['亚洲', '欧洲', '北美洲', '南美洲', '非洲', '大洋洲', '南极洲'];
-const labels = { visited: '去过', lived: '住过', wish: '想去', explore: '找下一站' };
-const colors = { visited: '#f7ac35', lived: '#168378', wish: '#e78660', explore: '#78bfab' };
+const labels = { visited: '去过', explore: '没去过', wish: '想去' };
+const colors = { visited: '#f7ac35', explore: '#21877b', wish: '#9154bc', other: '#a7beb8', past: '#fff9ea', origin: '#133f3c' };
 const locations = {
   London: ['伦敦', -0.1276, 51.5072],
   Beijing: ['北京', 116.4074, 39.9042],
@@ -45,6 +45,7 @@ function clearAccount() {
   generation++;
   userId = null;
   footprints.clear();
+  $('only-wish').checked = false;
   visitRows.replaceChildren();
   selected = null;
   saving = false;
@@ -56,7 +57,7 @@ function clearAccount() {
   $('list').replaceChildren();
   $('regions').replaceChildren();
   $('origin').replaceChildren();
-  $('search').value = '';
+  resetSearch();
   $('place-title').textContent = '';
   $('place-info').textContent = '';
   $('distance').textContent = '';
@@ -83,7 +84,7 @@ async function connect(session) {
     }
     const [result, data] = await Promise.all([
       cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
-      fetch('world.json').then(response => {
+      fetch('world.json?v=4').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
       })
@@ -97,6 +98,7 @@ async function connect(session) {
       || a.name.localeCompare(b.name, 'zh-CN'));
     byCode = new Map(places.map(place => [place.code, place]));
     for (const row of result.data) {
+      if (row.status === 'lived') row.status = 'visited';
       if (byCode.has(row.code)) footprints.set(row.code, row);
     }
     drawMap(data);
@@ -172,25 +174,48 @@ function distanceTo(place) {
 
 function matchesView(place) {
   const status = footprints.get(place.code)?.status;
-  if (view === 'explore') return !status || status === 'wish';
-  return status === view || (view === 'visited' && status === 'lived');
+  if (view === 'explore') return status === 'wish' || (!$('only-wish').checked && !status);
+  return status === view;
+}
+
+function renderLegend() {
+  let entries = [['visited', '去过'], ['other', '没去过']];
+  if (view === 'explore') {
+    entries = $('only-wish').checked ? [['wish', '想去'], ['origin', '出发地']]
+      : [['explore', '没去过'], ['past', '去过'], ['wish', '想去'], ['origin', '出发地']];
+  } else if (places.some(place => footprints.get(place.code)?.status === 'wish')) {
+    entries.push(['wish', '想去']);
+  }
+  $('legend').replaceChildren(...entries.map(([key, label]) => {
+    const item = document.createElement('span');
+    item.style.setProperty('--dot', colors[key]);
+    item.textContent = label;
+    return item;
+  }));
 }
 
 function render() {
   const active = places.filter(matchesView);
-  const count = active.filter(place => place.country).length;
+  const scope = region ? active.filter(place => place.region === region) : active;
+  const regionTotal = region && places.filter(place => place.region === region).length;
   const exploring = view === 'explore';
+  const wishesOnly = exploring && $('only-wish').checked;
   document.body.classList.toggle('exploring', exploring);
+  $('wish-filter').hidden = !exploring;
   $('origin-group').hidden = !exploring;
-  $('total').textContent = count;
-  $('unit').textContent = exploring ? '个国家待探索' : '个国家';
-  $('detail').textContent = exploring ? '按直线距离排序' : '共 ' + active.length + ' 个地点';
+  $('scope-label').textContent = wishesOnly ? '想去' : labels[view];
+  $('total').textContent = region ? scope.length : active.filter(place => place.country).length;
+  $('unit').textContent = region ? '个地点' : '个国家';
+  $('detail').textContent = region
+    ? region + (exploring ? ' · 共 ' + regionTotal + ' 个地点' : ' · 还剩 ' + (regionTotal - scope.length) + ' 个')
+    : '共 ' + active.length + ' 个地点';
   $('detail').title = '国家数含联合国成员及观察员，地点数另含其他地区。';
-  $('legend').textContent = exploring ? '未去过 · 橙色想去 · 深色出发地' : labels[view];
-  $('list-title').textContent = exploring ? '附近的目的地' : adding ? '选择地点' : labels[view] + '的地方';
+  renderLegend();
+  $('list-title').textContent = exploring ? (wishesOnly ? '想去的地方' : '没去过的地方')
+    : region || (adding ? '选择地点' : '去过的地方');
   $('add').textContent = adding ? '完成' : '＋ 标记地点';
-  $('add').hidden = exploring;
-  document.documentElement.style.setProperty('--accent', colors[view]);
+  $('add').hidden = exploring || !!region;
+  document.documentElement.style.setProperty('--accent', colors[wishesOnly ? 'wish' : view]);
   for (const button of viewButtons) button.setAttribute('aria-pressed', button.dataset.view === view);
   $('regions').replaceChildren();
   for (const name of regions) {
@@ -213,7 +238,7 @@ function render() {
     const isActive = matchesView(place);
     for (const shape of place.shapes) {
       shape.classList.toggle('marked', isActive);
-      shape.classList.toggle('wish', exploring && footprints.get(place.code)?.status === 'wish');
+      shape.classList.toggle('wish', footprints.get(place.code)?.status === 'wish');
       shape.classList.toggle('dim', !!region && place.region !== region);
     }
   }
@@ -231,20 +256,32 @@ function renderList() {
   const exploring = view === 'explore';
   $('clear').hidden = !query;
   list.replaceChildren();
+  const overview = !!region && !exploring;
+  list.classList.toggle('regional', overview);
   const results = places.filter(place => {
     if (region && place.region !== region) return false;
-    if (!query) return adding || matchesView(place);
+    if (exploring && !matchesView(place)) return false;
+    if (!query) return overview || adding || matchesView(place);
     return [place.name, place.en, place.code, place.region].some(s => s.toLowerCase().includes(query));
   });
   if (exploring) results.sort((a, b) => distanceTo(a) - distanceTo(b));
+  if (overview) results.sort((a, b) => Number(matchesView(b)) - Number(matchesView(a)));
+  const visitedCount = overview ? results.filter(matchesView).length : 0;
   let group = '';
+  function heading(title) {
+    const node = document.createElement('h3');
+    node.className = 'group';
+    node.textContent = title;
+    list.append(node);
+  }
   for (const place of results) {
-    if (!exploring && group !== place.region) {
-      group = place.region;
-      const heading = document.createElement('p');
-      heading.className = 'group';
-      heading.textContent = group;
-      list.append(heading);
+    if (!exploring) {
+      const key = overview ? (matchesView(place) ? '去过' : '没去过') : place.region;
+      if (key !== group) {
+        group = key;
+        const count = matchesView(place) ? visitedCount : results.length - visitedCount;
+        heading(overview ? key + ' · ' + count : key);
+      }
     }
     const button = document.createElement('button');
     button.className = 'place';
@@ -256,20 +293,29 @@ function renderList() {
     text.textContent = place.name;
     const info = document.createElement('small');
     const { status, visits } = footprints.get(place.code) || {};
+    if (overview && !status) button.classList.add('unvisited');
+    if (status === 'wish') button.classList.add('wanted');
     if (status !== 'wish' && visits?.length) {
       const dates = document.createElement('span');
       dates.className = 'trip-date';
       dates.textContent = tripSummary(visits);
-      text.append(dates);
+      if (overview) button.title = dates.textContent;
+      else text.append(dates);
     }
-    if (exploring && matchesView(place)) {
+    if (overview) {
+      if (status === 'wish') {
+        info.textContent = '★';
+        info.setAttribute('aria-label', '想去');
+      }
+    } else if (exploring) {
       info.textContent = (status === 'wish' ? '想去 · ' : '') + distanceTo(place).toLocaleString() + ' km';
     } else if (adding || query || status !== view) {
       info.textContent = labels[status] || '＋';
     } else {
       info.textContent = '›';
     }
-    button.append(icon, text, info);
+    button.append(icon, text);
+    if (info.textContent) button.append(info);
     button.onclick = () => openEditor(place);
     button.onpointerenter = () => highlight(place, true);
     button.onpointerleave = () => highlight(place, false);
@@ -278,7 +324,8 @@ function renderList() {
   if (!results.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = query ? '没有匹配的地点' : '这里还没有标记，试试点选地图或搜索。';
+    empty.textContent = query ? '没有匹配的地点' : exploring && $('only-wish').checked
+      ? '还没有想去的地方。点选地图上的地点，标记为「想去」。' : exploring ? '这里的地点你都去过了！' : '这里还没有标记，试试点选地图或搜索。';
     list.append(empty);
   }
   list.scrollTop = 0;
@@ -287,7 +334,8 @@ function renderList() {
 function resetSearch() {
   adding = false;
   $('search').value = '';
-  $('search').placeholder = '搜索国家或地区';
+  $('search').placeholder = view !== 'explore' ? '搜索国家或地区'
+    : $('only-wish').checked ? '搜索想去的国家或地区' : '搜索没去过的国家或地区';
 }
 $('search').oninput = renderList;
 $('clear').onclick = () => { resetSearch(); renderList(); $('search').focus(); };
@@ -300,14 +348,15 @@ $('add').onclick = () => {
   render();
   if (open) $('search').focus();
 };
+$('only-wish').onchange = () => { resetSearch(); render(); };
 $('origin').onchange = () => { updatePins(); renderList(); };
 for (const button of viewButtons) {
   button.onclick = () => {
+    if (view === button.dataset.view) return;
     view = button.dataset.view;
-    region = '';
+    $('only-wish').checked = false;
     resetSearch();
     render();
-    resetMap();
   };
 }
 
@@ -441,7 +490,8 @@ function drawMap(data) {
     }
   }
   pins = data.pins;
-  land.append(...dots, svg('circle', { class: 'origin', id: 'start-pin' }));
+  land.append(...dots, svg('g', { id: 'map-names', 'aria-hidden': 'true' }),
+    svg('circle', { class: 'origin', id: 'start-pin' }));
 }
 
 function highlight(place, on) {
@@ -469,8 +519,9 @@ function setMap(zoom, x, y) {
   if (scale !== previousScale) updatePins();
 }
 function updatePins() {
+  renderNames();
   for (const dot of land.querySelectorAll('circle[data-code]')) {
-    const marked = dot.classList.contains('marked');
+    const marked = dot.classList.contains('marked') || dot.classList.contains('wish');
     dot.setAttribute('r', (marked ? 3 : 1.45) / scale);
     dot.style.display = marked || scale > 2.5 ? '' : 'none';
   }
@@ -484,6 +535,33 @@ function updatePins() {
     pin.setAttribute('r', 6 / scale);
   }
 }
+// Positions are in map units. Keep labels legible as the viewport and zoom change.
+function renderNames() {
+  const group = $('map-names');
+  if (!group) return;
+  group.replaceChildren();
+  const unit = land.getScreenCTM()?.a;
+  if (!unit || (view !== 'explore' && scale === 1)) return;
+  const candidates = places.filter(place => (!region || place.region === region)
+    && (view === 'visited' || matchesView(place))
+    && (place.area * unit * unit > 550 || unit > 6 || footprints.get(place.code)?.status === 'wish'));
+  candidates.sort((a, b) => b.area - a.area);
+  const occupied = [];
+  group.setAttribute('font-size', 12 / unit);
+  group.setAttribute('stroke-width', 3 / unit);
+  for (const place of candidates) {
+    const x = place.x * unit;
+    const y = place.y * unit;
+    const half = place.name.length * 6 + 7;
+    if (occupied.some(box => Math.abs(box.y - y) < 22 && Math.abs(box.x - x) < box.half + half)) continue;
+    const node = svg('text', { x: place.x, y: place.y, 'data-code': place.code });
+    node.textContent = place.name;
+    group.append(node);
+    occupied.push({ x, y, half });
+  }
+}
+new ResizeObserver(renderNames).observe(world);
+
 function resetMap() { setMap(1, 0, 0); }
 function zoomAt(factor, start, end = start) {
   const next = Math.max(1, Math.min(24, scale * factor));
@@ -493,7 +571,7 @@ function zoomAt(factor, start, end = start) {
 }
 function focusRegion(name) {
   const focus = {
-    亚洲: [3, 850, 218], 欧洲: [6, 646, 134], 北美洲: [2.5, 305, 153],
+    亚洲: [2.65, 850, 232], 欧洲: [6, 646, 134], 北美洲: [2.5, 305, 153],
     南美洲: [3, 418, 360], 非洲: [3, 660, 295], 大洋洲: [3, 1020, 364], 南极洲: [2, 600, 560]
   }[name];
   const [zoom, x, y] = focus;
@@ -544,7 +622,8 @@ world.onpointermove = event => {
     const place = byCode.get(event.target.dataset.code);
     $('hint').hidden = !place;
     if (place) {
-      $('hint').textContent = place.name;
+      const status = footprints.get(place.code)?.status;
+      $('hint').textContent = place.name + ' · ' + (labels[status] || '没去过');
       const box = world.getBoundingClientRect();
       $('hint').style.left = Math.max(4, Math.min(box.width - $('hint').offsetWidth - 4, event.clientX - box.left + 14)) + 'px';
       $('hint').style.top = Math.max(5, event.clientY - box.top - 36) + 'px';
