@@ -47,6 +47,14 @@ const entryGuide = (() => {
     'https://ph.china-embassy.gov.cn/lsfw/202601/t20260122_11843596.htm', '2027-01-15');
   add('AT BE BG CH CZ DE DK EE ES FI FR GR HR HU IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK', 'zone', '持有效且覆盖目的地的申根签证，检查剩余入境次数和签注天数。短期停留通常按整个申根区每 180 天累计最多 90 天计算，海外领地另查。',
     'https://home-affairs.ec.europa.eu/policies/schengen/schengen-area_en');
+  for (const [code, name] of [['GL', '格陵兰'], ['FO', '法罗群岛']]) {
+    add(code, 'required', '普通申根签、英签和美签都不能直接使用。请看签证贴纸，若未注明对' + name + '有效，需提前向丹麦申请。持符合条件的欧盟或申根国家居留许可可免签。',
+      'https://nyidanmark.dk/en-GB/You-want-to-apply/Short-stay-visa/Visa-to-the-Faroe-Island-or-Greenland');
+  }
+  add('CA', 'required', '持中国普通护照赴加拿大旅游，通常需提前办理加拿大访客签证。仅有美签不能免办。',
+    'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html');
+  add('JP', 'required', '持中国普通护照赴日本旅游，需提前办好日本签证。',
+    'https://www.shanghai.cn.emb-japan.go.jp/itpr_zh/visa_c.html');
   add('GG JE IM', 'uk', '持允许对应访问的有效英签，直达或经英国等共同旅行区内相关地点前往。核实许可范围、行程和回程要求。',
     'https://www.gov.uk/guidance/travelling-between-the-uk-and-ireland-isle-of-man-guernsey-or-jersey');
   add('IE', 'uk', '仅限符合短期豁免计划的英国短期签证，且本次须已凭该签证合法入境英国。最多 90 天且不超过本次英国许可的剩余期限。英国工签或长期居留本身不适用。',

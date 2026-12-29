@@ -7,10 +7,10 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <script defer src="vendor/supabase.js"></script>
-  <script defer src="entry-guide.js?v=7"></script>
-  <script defer src="app.js?v=8"></script>
+  <script defer src="entry-guide.js?v=9"></script>
+  <script defer src="app.js?v=9"></script>
 </head>
 <body>
   <main id="gate">
@@ -69,15 +69,16 @@
           <label for="entry-type">入境方式</label>
           <select id="entry-type">
             <option value="">全部目的地</option>
-            <option value="any">任一已收录方式</option>
+            <option value="any">免签或可凭已有签证（含条件）</option>
             <option value="cn">中国普通护照免签</option>
             <option value="zone">申根区</option>
             <option value="sch">凭申根签 · 区外</option>
             <option value="uk">凭英国签证</option>
             <option value="us">凭美国签证</option>
+            <option value="required">需另办签证</option>
           </select>
         </div>
-        <p id="entry-note" hidden>按中国普通护照短期旅游整理。凭签证入境有条件，点开查看。无标签表示尚未收录。</p>
+        <p id="entry-note" hidden>中国普通护照 · 短期旅游。无标签的地点还未核实。</p>
         <div class="search">
           <input id="search" type="search" placeholder="搜索国家或地区" aria-label="搜索国家或地区" autocomplete="off">
           <button id="clear" aria-label="清除搜索" hidden>×</button>
@@ -95,6 +96,7 @@
       <summary id="entry-title"></summary>
       <div id="entry-rules"></div>
     </details>
+    <p id="entry-unknown" hidden>是否需要办签证，尚未核实。</p>
     <div id="choices">
       <button data-status="wish">想去</button>
       <button data-status="visited">去过</button>

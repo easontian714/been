@@ -186,7 +186,7 @@ function distanceTo(place) {
   return Math.round(12742 * Math.asin(Math.sqrt(Math.min(1, h))));
 }
 
-const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签' };
+const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签', required: '需另办签证' };
 
 function loadEntryRules() {
   const day = new Date().toISOString().slice(0, 10);
@@ -199,29 +199,43 @@ function loadEntryRules() {
 function matchesEntry(place) {
   const key = $('entry-type').value;
   if (!key) return true;
-  return key === 'any' ? place.entryKeys.length > 0 : place.entryKeys.includes(key);
+  return key === 'any' ? place.entryKeys.some(k => k !== 'required') : place.entryKeys.includes(key);
+}
+
+function entrySummary(place) {
+  const keys = place.entryKeys;
+  if (keys.includes('required')) return '需另办' + place.name + '签证';
+  if (keys.includes('cn')) return '中国普通护照免签';
+  if (keys.includes('zone')) return '持有效申根签可入境';
+  if (place.rules.some(rule => rule.note.startsWith('特殊条件'))) return '普通申根签不适用 · 特定法签可豁免';
+  return '符合条件可免办当地签证 · ' + keys.map(key => entryLabels[key]).join(' / ');
 }
 
 function showEntryDetails(place) {
   const section = $('entry-detail');
   const rules = $('entry-rules');
   rules.replaceChildren();
-  section.open = view === 'explore' && place.rules.length > 0;
-  $('entry-title').textContent = place.rules.length ? '入境参考 · ' +
-    place.entryKeys.map(key => entryLabels[key]).join(' / ') : '入境参考 · 尚未收录';
-  if (!place.rules.length) rules.textContent = '暂无已核对的入境方式，不能据此判断是否需要签证。';
+  section.hidden = !place.rules.length;
+  $('entry-unknown').hidden = !section.hidden || place.code === 'CN';
+  if (section.hidden) return;
+  const required = place.entryKeys.includes('required');
+  section.dataset.kind = required ? 'required' : 'eligible';
+  section.open = required || view === 'explore';
+  $('entry-title').textContent = entrySummary(place);
   for (const rule of place.rules) {
     const row = document.createElement('p');
-    const title = document.createElement('strong');
-    const direct = rule.keys.includes('cn') || rule.keys.includes('zone');
-    title.textContent = direct ? entryLabels[rule.keys[0]] :
-      '凭' + rule.keys.map(key => entryLabels[key]).join('或') + '（有条件）';
+    if (place.rules.length > 1) {
+      const title = document.createElement('strong');
+      title.textContent = rule.keys.includes('cn') ? entryLabels.cn :
+        '凭' + rule.keys.map(key => entryLabels[key]).join('或') + '（有条件）';
+      row.append(title);
+    }
     const link = document.createElement('a');
     link.href = rule.source;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = '官方说明 ↗';
-    row.append(title, rule.note, rule.until ? ' 政策截至 ' + rule.until + '。 ' : ' ', link);
+    row.append(rule.note, rule.until ? ' 政策截至 ' + rule.until + '。 ' : ' ', link);
     rules.append(row);
   }
 }
@@ -640,8 +654,9 @@ let preview = null;
 
 function clearHighlight(place) {
   if (!preview || (place && place !== preview.place)) return;
-  const { shapes, timer } = preview;
+  const { shapes, timer, frame } = preview;
   clearTimeout(timer);
+  if (frame != null) cancelAnimationFrame(frame);
   preview = null;
   $('locator').hidden = true;
   for (const shape of shapes) shape.classList.remove('focused');
@@ -649,18 +664,50 @@ function clearHighlight(place) {
 
 function highlight(place) {
   clearHighlight();
-  if (editor.open) return;
+  if (editor.open || pointers.size) return;
   const box = world.getBoundingClientRect();
   const point = new DOMPoint(place.x, place.y);
-  let target = point.matrixTransform(land.getScreenCTM());
-  const shapes = [...place.shapes, ...$('map-names').querySelectorAll('[data-code="' + place.code + '"]')];
-  preview = { place, shapes };
-  // Keep the current zoom. Only move the map for a target outside the visible area.
-  if (target.x < box.left + 16 || target.x > box.right - 16 ||
-      target.y < box.top + 16 || target.y > box.bottom - 16) {
-    setMap(scale, scale * (center.x - place.x), scale * (center.y - place.y));
-    target = point.matrixTransform(land.getScreenCTM());
+  const target = point.matrixTransform(land.getScreenCTM());
+  const outside = target.x < box.left || target.x > box.right ||
+    target.y < box.top || target.y > box.bottom;
+  preview = { place, shapes: [] };
+  // A passing pointer should never pull the map along with it.
+  preview.timer = setTimeout(() => {
+    if (outside) panToPreview(place);
+    else showMarker(place);
+  }, outside ? 480 : 120);
+}
+
+function panToPreview(place) {
+  const box = world.getBoundingClientRect();
+  const target = new DOMPoint(place.x, place.y).matrixTransform(land.getScreenCTM());
+  const unit = world.getScreenCTM().a;
+  // Move only the axes that need it. Leave room for neighbours near the edge.
+  function shift(pixel, size) {
+    if (pixel < 0) return (size * .22 - pixel) / unit;
+    if (pixel > size) return (size * .78 - pixel) / unit;
+    return 0;
   }
+  const dx = shift(target.x - box.left, box.width);
+  const dy = shift(target.y - box.top, box.height);
+  const { x, y } = pan;
+  const start = performance.now();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function step(now) {
+    const t = reduced ? 1 : Math.min(1, Math.max(0, (now - start) / 340));
+    const progress = t * t * (3 - 2 * t);
+    setMap(scale, x + dx * progress, y + dy * progress);
+    if (t < 1) preview.frame = requestAnimationFrame(step);
+    else showMarker(place);
+  }
+  preview.frame = requestAnimationFrame(step);
+}
+
+function showMarker(place) {
+  const box = world.getBoundingClientRect();
+  const target = new DOMPoint(place.x, place.y).matrixTransform(land.getScreenCTM());
+  const shapes = [...place.shapes, ...$('map-names').querySelectorAll('[data-code="' + place.code + '"]')];
+  preview.shapes = shapes;
   for (const shape of shapes) shape.classList.add('focused');
   const marker = $('locator');
   const label = $('locator-name');
@@ -774,6 +821,7 @@ new ResizeObserver(() => {
 
 function resetMap() { setMap(1, 0, 0); }
 function zoomAt(factor, start, end = start) {
+  clearHighlight();
   const next = Math.max(1, Math.min(24, scale * factor));
   const ratio = next / scale;
   setMap(next, end.x - center.x - (start.x - center.x - pan.x) * ratio,
@@ -870,6 +918,7 @@ world.onpointercancel = event => {
   if (pointers.size) previousGesture = gesture();
 };
 world.addEventListener('wheel', event => {
+  clearHighlight();
   const expanded = document.body.classList.contains('expanded');
   const pixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
   if (event.ctrlKey || (expanded && (!pixels || scale === 1))) {
