@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5ef">
+  <meta name="referrer" content="no-referrer">
+  <title>我的足迹</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css?v=1">
+  <script defer src="vendor/supabase.js"></script>
+  <script defer src="app.js?v=1"></script>
+</head>
+<body>
+  <main id="gate">
+    <img src="favicon.svg" alt="" width="62" height="62">
+    <h1>我的足迹</h1>
+    <p id="gate-message" role="status">正在确认登录状态…</p>
+    <button id="login" class="primary" hidden>使用 Google 登录</button>
+    <button id="retry" hidden>重新加载</button>
+  </main>
+  <main id="atlas" hidden>
+    <header>
+      <h1><img src="favicon.svg" alt="" width="38" height="38">我的足迹</h1>
+      <div class="account"><span id="email"></span><button id="logout">退出</button></div>
+    </header>
+    <section class="overview">
+      <div class="summary" aria-live="polite">
+        <span><strong id="total"></strong><span id="unit"></span></span>
+        <span id="detail"></span>
+      </div>
+      <div class="views" role="group" aria-label="足迹类型">
+        <button data-view="visited" aria-pressed="true">去过</button>
+        <button data-view="lived" aria-pressed="false">住过</button>
+        <button data-view="wish" aria-pressed="false">想去</button>
+        <button data-view="explore" aria-pressed="false">找下一站</button>
+      </div>
+    </section>
+    <div class="layout">
+      <section class="map-card" id="map-card" aria-label="世界地图">
+        <div class="stage">
+          <svg id="world" viewBox="0 0 1200 624" aria-label="点选地点标记足迹">
+            <g id="land"></g>
+          </svg>
+          <div class="tools">
+            <button id="enlarge" aria-label="放大地图" title="放大地图">+</button>
+            <button id="shrink" aria-label="缩小地图" title="缩小地图">−</button>
+            <button id="reset" aria-label="查看全世界" title="查看全世界">↺</button>
+          </div>
+          <button id="expand" aria-label="全屏地图" title="全屏地图">⛶</button>
+          <div id="hint" hidden></div>
+        </div>
+        <div class="map-caption"><span id="legend"></span><span>点选地点 · 双指缩放</span></div>
+        <div id="regions" aria-label="按洲查看"></div>
+      </section>
+      <section class="directory">
+        <div class="directory-title">
+          <h2 id="list-title">去过的地方</h2>
+          <button class="primary" id="add">＋ 标记地点</button>
+        </div>
+        <div id="origin-group" hidden>
+          <label for="origin">出发地</label>
+          <select id="origin"></select>
+        </div>
+        <div class="search">
+          <input id="search" type="search" placeholder="搜索国家或地区" aria-label="搜索国家或地区" autocomplete="off">
+          <button id="clear" aria-label="清除搜索" hidden>×</button>
+        </div>
+        <div id="list"></div>
+      </section>
+    </div>
+    <footer>地图数据来自 <a href="https://www.naturalearthdata.com/" rel="noreferrer" target="_blank">Natural Earth</a></footer>
+  </main>
+  <dialog id="editor" aria-labelledby="place-title">
+    <div class="directory-title"><h2 id="place-title"></h2><button id="close" aria-label="关闭">×</button></div>
+    <p id="place-info"></p>
+    <p id="distance" hidden></p>
+    <div id="choices">
+      <button data-status="visited">去过</button>
+      <button data-status="lived">住过</button>
+      <button data-status="wish">想去</button>
+    </div>
+    <p class="note">住过的地方也计入去过的足迹。</p>
+    <div class="actions">
+      <button id="remove">移除标记</button>
+      <button id="save" class="primary">保存</button>
+    </div>
+    <p id="error" role="alert" hidden></p>
+  </dialog>
+  <p id="notice" role="status" hidden></p>
+</body>
+</html>

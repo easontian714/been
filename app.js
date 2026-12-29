@@ -1,0 +1,512 @@
+const $ = id => document.getElementById(id);
+const cloud = supabase.createClient(
+  'https://eehroaunwvltcchrwocr.supabase.co',
+  'sb_publishable_vdYBIgEmwnEhOU9zR2jmUg_ZlcbFRBf'
+);
+const regions = ['亚洲', '欧洲', '北美洲', '南美洲', '非洲', '大洋洲', '南极洲'];
+const labels = { visited: '去过', lived: '住过', wish: '想去', explore: '找下一站' };
+const colors = { visited: '#f7ac35', lived: '#168378', wish: '#e78660', explore: '#78bfab' };
+const locations = {
+  London: ['伦敦', -0.1276, 51.5072],
+  Beijing: ['北京', 116.4074, 39.9042],
+  Shanghai: ['上海', 121.4737, 31.2304],
+  HongKong: ['香港', 114.17, 22.32],
+  NewYork: ['纽约', -74.006, 40.7128]
+};
+const world = $('world');
+const land = $('land');
+const editor = $('editor');
+const viewButtons = document.querySelectorAll('[data-view]');
+const choices = document.querySelectorAll('[data-status]');
+const visited = new Map();
+let places = [];
+let byCode = new Map();
+let userId = null;
+let generation = 0;
+let view = 'visited';
+let region = '';
+let selected = null;
+let pendingStatus = '';
+let saving = false;
+let adding = false;
+let pins = {};
+let noticeTimer;
+
+function gate(message, action) {
+  $('atlas').hidden = true;
+  $('gate').hidden = false;
+  $('gate-message').textContent = message;
+  $('login').hidden = action !== 'login';
+  $('retry').hidden = action !== 'retry';
+}
+
+function clearAccount() {
+  generation++;
+  userId = null;
+  visited.clear();
+  selected = null;
+  saving = false;
+  adding = false;
+  if (editor.open) editor.close();
+  document.body.classList.remove('expanded', 'exploring');
+  $('notice').hidden = true;
+  $('email').textContent = '';
+  $('list').replaceChildren();
+  $('regions').replaceChildren();
+  $('origin').replaceChildren();
+  $('search').value = '';
+  $('place-title').textContent = '';
+  $('place-info').textContent = '';
+  $('distance').textContent = '';
+  $('hint').hidden = true;
+  land.replaceChildren();
+  region = '';
+  view = 'visited';
+}
+
+async function connect(session) {
+  clearAccount();
+  const request = generation;
+  if (!session) {
+    gate('登录后，在手机和电脑上查看你的私人旅行地图。', 'login');
+    return;
+  }
+  gate('正在加载你的足迹…');
+  try {
+    const { data: { user }, error } = await cloud.auth.getUser();
+    if (request !== generation) return;
+    if (error || !user || user.id !== session.user.id || user.app_metadata.provider !== 'google') {
+      gate('请重新使用 Google 登录。', 'login');
+      return;
+    }
+    const [result, data] = await Promise.all([
+      cloud.from('ilr_footprints').select('code,status').eq('user_id', user.id),
+      fetch('world.json').then(response => {
+        if (!response.ok) throw new Error('Map unavailable');
+        return response.json();
+      })
+    ]);
+    if (request !== generation) return;
+    if (result.error) throw result.error;
+    userId = user.id;
+    $('email').textContent = user.email;
+    $('email').title = user.email;
+    places = data.places.sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region)
+      || a.name.localeCompare(b.name, 'zh-CN'));
+    byCode = new Map(places.map(place => [place.code, place]));
+    for (const row of result.data) {
+      if (byCode.has(row.code)) visited.set(row.code, row.status);
+    }
+    drawMap(data);
+    fillOrigins();
+    $('gate').hidden = true;
+    $('atlas').hidden = false;
+    $('logout').disabled = false;
+    $('expand').textContent = '⛶';
+    $('expand').setAttribute('aria-label', '全屏地图');
+    render();
+    resetMap();
+  } catch {
+    if (request === generation) gate('暂时无法读取足迹，请检查网络后重试。', 'retry');
+  }
+}
+
+$('login').onclick = async () => {
+  gate('正在打开 Google 登录…');
+  const { error } = await cloud.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: new URL('./', location.href).href, queryParams: { prompt: 'select_account' } }
+  });
+  if (error) gate('登录暂时不可用，请稍后再试。', 'login');
+};
+$('retry').onclick = () => location.reload();
+$('logout').onclick = async () => {
+  $('logout').disabled = true;
+  const { error } = await cloud.auth.signOut({ scope: 'local' });
+  if (error) {
+    $('logout').disabled = false;
+    notify('退出失败，请稍后重试');
+  }
+};
+cloud.auth.onAuthStateChange((event, session) => {
+  if (event === 'TOKEN_REFRESHED' && userId === session?.user.id) return;
+  if (event === 'SIGNED_IN' && userId === session?.user.id) return;
+  if (event === 'SIGNED_OUT') {
+    connect(null);
+    return;
+  }
+  // Do not make further auth calls inside the Supabase auth callback.
+  setTimeout(() => connect(session), 0);
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+
+function notify(message) {
+  clearTimeout(noticeTimer);
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 2100);
+}
+
+function fillOrigins() {
+  for (const [id, [name]] of Object.entries(locations)) {
+    $('origin').add(new Option(name, id));
+  }
+  const group = document.createElement('optgroup');
+  group.label = '国家和地区';
+  for (const place of places) group.append(new Option(place.name, place.code));
+  $('origin').append(group);
+}
+
+function distanceTo(place) {
+  const start = locations[$('origin').value]?.slice(1) || byCode.get($('origin').value).lonlat;
+  const [lon1, lat1] = start.map(n => n * Math.PI / 180);
+  const [lon2, lat2] = place.lonlat.map(n => n * Math.PI / 180);
+  const h = Math.sin((lat2 - lat1) / 2) ** 2
+    + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2;
+  return Math.round(12742 * Math.asin(Math.sqrt(Math.min(1, h))));
+}
+
+function matchesView(place) {
+  const status = visited.get(place.code);
+  if (view === 'explore') return !status || status === 'wish';
+  return status === view || (view === 'visited' && status === 'lived');
+}
+
+function render() {
+  const active = places.filter(matchesView);
+  const count = active.filter(place => place.country).length;
+  const exploring = view === 'explore';
+  document.body.classList.toggle('exploring', exploring);
+  $('origin-group').hidden = !exploring;
+  $('total').textContent = count;
+  $('unit').textContent = exploring ? '个国家待探索' : '个国家';
+  $('detail').textContent = exploring ? '按直线距离排序' : '共 ' + active.length + ' 个地点';
+  $('detail').title = '国家数含联合国成员及观察员，地点数另含其他地区。';
+  $('legend').textContent = exploring ? '未去过 · 橙色想去 · 深色出发地' : labels[view];
+  $('list-title').textContent = exploring ? '附近的目的地' : adding ? '选择地点' : labels[view] + '的地方';
+  $('add').textContent = adding ? '完成' : '＋ 标记地点';
+  $('add').hidden = exploring;
+  document.documentElement.style.setProperty('--accent', colors[view]);
+  for (const button of viewButtons) button.setAttribute('aria-pressed', button.dataset.view === view);
+  $('regions').replaceChildren();
+  for (const name of regions) {
+    const total = places.filter(place => place.region === name).length;
+    const amount = active.filter(place => place.region === name).length;
+    const button = document.createElement('button');
+    button.setAttribute('aria-pressed', name === region);
+    button.innerHTML = name + '<small><strong>' + amount + '</strong> / ' + total
+      + '</small><progress value="' + amount + '" max="' + total + '"></progress>';
+    button.onclick = () => {
+      region = region === name ? '' : name;
+      resetSearch();
+      render();
+      if (region) focusRegion(region);
+      else resetMap();
+    };
+    $('regions').append(button);
+  }
+  for (const place of places) {
+    const isActive = matchesView(place);
+    for (const shape of place.shapes) {
+      shape.classList.toggle('marked', isActive);
+      shape.classList.toggle('wish', exploring && visited.get(place.code) === 'wish');
+      shape.classList.toggle('dim', !!region && place.region !== region);
+    }
+  }
+  updatePins();
+  renderList();
+}
+
+function flag(code) {
+  return String.fromCodePoint(...Array.from(code, c => 127397 + c.charCodeAt(0)));
+}
+
+function renderList() {
+  const list = $('list');
+  const query = $('search').value.trim().toLowerCase();
+  const exploring = view === 'explore';
+  $('clear').hidden = !query;
+  list.replaceChildren();
+  const results = places.filter(place => {
+    if (region && place.region !== region) return false;
+    if (!query) return adding || matchesView(place);
+    return [place.name, place.en, place.code, place.region].some(s => s.toLowerCase().includes(query));
+  });
+  if (exploring) results.sort((a, b) => distanceTo(a) - distanceTo(b));
+  let group = '';
+  for (const place of results) {
+    if (!exploring && group !== place.region) {
+      group = place.region;
+      const heading = document.createElement('p');
+      heading.className = 'group';
+      heading.textContent = group;
+      list.append(heading);
+    }
+    const button = document.createElement('button');
+    button.className = 'place';
+    button.dataset.code = place.code;
+    const icon = document.createElement('span');
+    icon.className = 'flag';
+    icon.textContent = flag(place.code);
+    const text = document.createElement('span');
+    text.textContent = place.name;
+    const info = document.createElement('small');
+    const status = visited.get(place.code);
+    if (exploring && matchesView(place)) {
+      info.textContent = (status === 'wish' ? '想去 · ' : '') + distanceTo(place).toLocaleString() + ' km';
+    } else if (adding || query || status !== view) {
+      info.textContent = labels[status] || '＋';
+    } else {
+      info.textContent = '›';
+    }
+    button.append(icon, text, info);
+    button.onclick = () => openEditor(place);
+    button.onpointerenter = () => highlight(place, true);
+    button.onpointerleave = () => highlight(place, false);
+    list.append(button);
+  }
+  if (!results.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = query ? '没有匹配的地点' : '这里还没有标记，试试点选地图或搜索。';
+    list.append(empty);
+  }
+  list.scrollTop = 0;
+}
+
+function resetSearch() {
+  adding = false;
+  $('search').value = '';
+  $('search').placeholder = '搜索国家或地区';
+}
+$('search').oninput = renderList;
+$('clear').onclick = () => { resetSearch(); renderList(); $('search').focus(); };
+$('add').onclick = () => {
+  const open = !adding;
+  resetSearch();
+  adding = open;
+  region = '';
+  resetMap();
+  render();
+  if (open) $('search').focus();
+};
+$('origin').onchange = () => { updatePins(); renderList(); };
+for (const button of viewButtons) {
+  button.onclick = () => {
+    view = button.dataset.view;
+    region = '';
+    resetSearch();
+    render();
+    resetMap();
+  };
+}
+
+function choose(status) {
+  pendingStatus = status;
+  for (const button of choices) button.setAttribute('aria-pressed', button.dataset.status === status);
+}
+
+function openEditor(place) {
+  selected = place;
+  $('place-title').textContent = flag(place.code) + ' ' + place.name;
+  $('place-info').textContent = place.en + ' · ' + place.region;
+  $('distance').hidden = view !== 'explore';
+  if (view === 'explore') {
+    $('distance').textContent = '距' + $('origin').selectedOptions[0].text + '约 '
+      + distanceTo(place).toLocaleString() + ' 公里（直线）';
+  }
+  $('remove').hidden = !visited.has(place.code);
+  $('error').hidden = true;
+  choose(visited.get(place.code) || (view === 'explore' ? 'wish' : view));
+  editor.showModal();
+}
+for (const button of choices) button.onclick = () => choose(button.dataset.status);
+$('close').onclick = () => editor.close();
+editor.oncancel = event => { if (saving) event.preventDefault(); };
+$('save').onclick = () => save(pendingStatus);
+$('remove').onclick = () => save(null);
+
+async function save(status) {
+  if (saving || !selected || !userId) return;
+  const request = generation;
+  const code = selected.code;
+  const name = selected.name;
+  const buttons = editor.querySelectorAll('button');
+  saving = true;
+  buttons.forEach(button => { button.disabled = true; });
+  $('error').hidden = true;
+  try {
+    const result = status
+      ? await cloud.from('ilr_footprints').upsert({ user_id: userId, code, status }, { onConflict: 'user_id,code' }).select('code').single()
+      : await cloud.from('ilr_footprints').delete().eq('user_id', userId).eq('code', code);
+    if (generation !== request) return;
+    if (result.error) throw result.error;
+    if (status) visited.set(code, status);
+    else visited.delete(code);
+    editor.close();
+    if (!adding) resetSearch();
+    render();
+    notify(status ? name + ' · 已标记为' + labels[status] : '已移除 ' + name + ' 的标记');
+  } catch {
+    if (request === generation) {
+      $('error').textContent = '保存失败，请检查网络后重试。';
+      $('error').hidden = false;
+    }
+  } finally {
+    if (request === generation) saving = false;
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
+function svg(tag, attributes) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  return element;
+}
+
+function drawMap(data) {
+  land.append(svg('path', { d: data.grid, class: 'grid' }), svg('path', { d: data.extras }));
+  const dots = [];
+  for (const place of places) {
+    place.shapes = [];
+    if (place.path) {
+      const path = svg('path', { d: place.path, 'data-code': place.code });
+      land.append(path);
+      place.shapes.push(path);
+    }
+    if (place.small) {
+      const dot = svg('circle', { cx: place.x, cy: place.y, 'data-code': place.code });
+      dots.push(dot);
+      place.shapes.push(dot);
+    }
+  }
+  pins = data.pins;
+  land.append(...dots, svg('circle', { class: 'origin', id: 'start-pin' }));
+}
+
+function highlight(place, on) {
+  for (const shape of place.shapes) shape.classList.toggle('focused', on);
+}
+
+const center = { x: 600, y: 312 };
+let scale = 1;
+let pan = { x: 0, y: 0 };
+const pointers = new Map();
+let dragged = false;
+let previousGesture = null;
+
+function setMap(zoom, x, y) {
+  scale = Math.max(1, Math.min(24, zoom));
+  const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+  pan.x = clamp(x, center.x * (scale - 1));
+  pan.y = clamp(y, center.y * (scale - 1));
+  land.setAttribute('transform', 'translate(' + (center.x + pan.x) + ' ' + (center.y + pan.y)
+    + ') scale(' + scale + ') translate(-600 -312)');
+  $('shrink').disabled = scale <= 1;
+  $('enlarge').disabled = scale >= 24;
+  $('hint').hidden = true;
+  updatePins();
+}
+function updatePins() {
+  for (const dot of land.querySelectorAll('circle[data-code]')) {
+    const marked = dot.classList.contains('marked');
+    dot.setAttribute('r', (marked ? 3 : 1.45) / scale);
+    dot.style.display = marked || scale > 2.5 ? '' : 'none';
+  }
+  const pin = $('start-pin');
+  pin.style.display = view === 'explore' ? '' : 'none';
+  if (view === 'explore') {
+    const id = $('origin').value;
+    const [x, y] = pins[id] || [byCode.get(id).x, byCode.get(id).y];
+    pin.setAttribute('cx', x);
+    pin.setAttribute('cy', y);
+    pin.setAttribute('r', 6 / scale);
+  }
+}
+function resetMap() { setMap(1, 0, 0); }
+function zoomAt(factor, start, end = start) {
+  const next = Math.max(1, Math.min(24, scale * factor));
+  const ratio = next / scale;
+  setMap(next, end.x - center.x - (start.x - center.x - pan.x) * ratio,
+    end.y - center.y - (start.y - center.y - pan.y) * ratio);
+}
+function focusRegion(name) {
+  const focus = {
+    亚洲: [3, 850, 218], 欧洲: [6, 646, 134], 北美洲: [2.5, 305, 153],
+    南美洲: [3, 418, 360], 非洲: [3, 660, 295], 大洋洲: [3, 1020, 364], 南极洲: [2, 600, 560]
+  }[name];
+  const [zoom, x, y] = focus;
+  setMap(zoom, zoom * (center.x - x), zoom * (center.y - y));
+}
+$('enlarge').onclick = () => zoomAt(1.6, center);
+$('shrink').onclick = () => zoomAt(1 / 1.6, center);
+$('reset').onclick = () => { region = ''; resetSearch(); render(); resetMap(); };
+$('expand').onclick = () => {
+  const expanded = document.body.classList.toggle('expanded');
+  const title = expanded ? '退出全屏' : '全屏地图';
+  $('expand').textContent = expanded ? '×' : '⛶';
+  $('expand').title = title;
+  $('expand').setAttribute('aria-label', title);
+};
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !editor.open && document.body.classList.contains('expanded')) $('expand').click();
+});
+function point(event) {
+  return new DOMPoint(event.clientX, event.clientY).matrixTransform(world.getScreenCTM().inverse());
+}
+function gesture() {
+  const [first, second] = pointers.values();
+  if (!second) return { point: first, distance: 0 };
+  return {
+    point: { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 },
+    distance: Math.hypot(first.x - second.x, first.y - second.y)
+  };
+}
+world.onpointerdown = event => {
+  if (event.button !== 0) return;
+  if (!pointers.size) dragged = false;
+  pointers.set(event.pointerId, point(event));
+  world.setPointerCapture(event.pointerId);
+  if (pointers.size > 1) dragged = true;
+  previousGesture = gesture();
+};
+world.onpointermove = event => {
+  if (!pointers.has(event.pointerId)) {
+    const place = byCode.get(event.target.dataset.code);
+    $('hint').hidden = !place;
+    if (place) {
+      $('hint').textContent = place.name;
+      const box = world.getBoundingClientRect();
+      $('hint').style.left = Math.max(4, Math.min(box.width - $('hint').offsetWidth - 4, event.clientX - box.left + 14)) + 'px';
+      $('hint').style.top = Math.max(5, event.clientY - box.top - 36) + 'px';
+    }
+    return;
+  }
+  pointers.set(event.pointerId, point(event));
+  const next = gesture();
+  const prev = previousGesture;
+  if (!dragged && Math.hypot(next.point.x - prev.point.x, next.point.y - prev.point.y) < 5) return;
+  dragged = true;
+  zoomAt(prev.distance ? next.distance / prev.distance : 1, prev.point, next.point);
+  previousGesture = next;
+};
+world.onpointerleave = () => { $('hint').hidden = true; };
+world.onpointerup = event => {
+  if (!pointers.delete(event.pointerId)) return;
+  if (pointers.size) previousGesture = gesture();
+  if (dragged) return;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const place = byCode.get(target?.dataset.code);
+  if (place) openEditor(place);
+};
+world.onpointercancel = event => {
+  pointers.delete(event.pointerId);
+  if (pointers.size) previousGesture = gesture();
+};
+world.addEventListener('wheel', event => {
+  if (!event.ctrlKey && !document.body.classList.contains('expanded')) return;
+  event.preventDefault();
+  zoomAt(Math.exp(-event.deltaY * .006), point(event));
+}, { passive: false });
