@@ -398,6 +398,7 @@ let dragged = false;
 let previousGesture = null;
 
 function setMap(zoom, x, y) {
+  const previousScale = scale;
   scale = Math.max(1, Math.min(24, zoom));
   const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
   pan.x = clamp(x, center.x * (scale - 1));
@@ -407,7 +408,7 @@ function setMap(zoom, x, y) {
   $('shrink').disabled = scale <= 1;
   $('enlarge').disabled = scale >= 24;
   $('hint').hidden = true;
-  updatePins();
+  if (scale !== previousScale) updatePins();
 }
 function updatePins() {
   for (const dot of land.querySelectorAll('circle[data-code]')) {
@@ -464,6 +465,13 @@ function gesture() {
     distance: Math.hypot(first.x - second.x, first.y - second.y)
   };
 }
+// Let the page scroll until a second finger starts a map gesture.
+function keepMultiTouchOnMap(event) {
+  if (event.touches.length > 1 && event.cancelable) event.preventDefault();
+}
+world.addEventListener('touchstart', keepMultiTouchOnMap, { passive: false });
+world.addEventListener('touchmove', keepMultiTouchOnMap, { passive: false });
+
 world.onpointerdown = event => {
   if (event.button !== 0) return;
   if (!pointers.size) dragged = false;
@@ -474,6 +482,7 @@ world.onpointerdown = event => {
 };
 world.onpointermove = event => {
   if (!pointers.has(event.pointerId)) {
+    if (event.pointerType === 'touch') return;
     const place = byCode.get(event.target.dataset.code);
     $('hint').hidden = !place;
     if (place) {
@@ -487,8 +496,12 @@ world.onpointermove = event => {
   pointers.set(event.pointerId, point(event));
   const next = gesture();
   const prev = previousGesture;
-  if (!dragged && Math.hypot(next.point.x - prev.point.x, next.point.y - prev.point.y) < 5) return;
+  if (!dragged) {
+    const distance = Math.hypot(next.point.x - prev.point.x, next.point.y - prev.point.y);
+    if (distance * world.getScreenCTM().a < (event.pointerType === 'touch' ? 8 : 4)) return;
+  }
   dragged = true;
+  if (event.pointerType === 'touch' && pointers.size === 1 && !document.body.classList.contains('expanded')) return;
   zoomAt(prev.distance ? next.distance / prev.distance : 1, prev.point, next.point);
   previousGesture = next;
 };
@@ -506,7 +519,17 @@ world.onpointercancel = event => {
   if (pointers.size) previousGesture = gesture();
 };
 world.addEventListener('wheel', event => {
-  if (!event.ctrlKey && !document.body.classList.contains('expanded')) return;
-  event.preventDefault();
-  zoomAt(Math.exp(-event.deltaY * .006), point(event));
+  const expanded = document.body.classList.contains('expanded');
+  const pixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+  if (event.ctrlKey || (expanded && (!pixels || scale === 1))) {
+    event.preventDefault();
+    zoomAt(Math.exp(-event.deltaY * .006), point(event));
+    return;
+  }
+  // Trackpads send two-finger swipes as pixel deltas. Let the page scroll at the map edges.
+  if (scale === 1 || !pixels) return;
+  const { x, y } = pan;
+  const unit = world.getScreenCTM().a;
+  setMap(scale, x - event.deltaX / unit, y - event.deltaY / unit);
+  if (pan.x !== x || pan.y !== y) event.preventDefault();
 }, { passive: false });
