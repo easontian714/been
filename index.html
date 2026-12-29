@@ -7,10 +7,10 @@
   <meta name="referrer" content="no-referrer">
   <title>我的足迹</title>
   <link rel="icon" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=11">
   <script defer src="vendor/supabase.js"></script>
-  <script defer src="entry-guide.js?v=9"></script>
-  <script defer src="app.js?v=10"></script>
+  <script defer src="entry-guide.js?v=11"></script>
+  <script defer src="app.js?v=11"></script>
 </head>
 <body>
   <main id="gate">
@@ -75,6 +75,8 @@
             <option value="sch">凭申根签 · 区外</option>
             <option value="uk">凭英国签证</option>
             <option value="us">凭美国签证</option>
+            <option value="jp">凭日本签证</option>
+            <option value="kr">凭韩国签证</option>
             <option value="required">需要另办签证</option>
           </select>
         </div>
@@ -84,6 +86,7 @@
           <button id="clear" aria-label="清除搜索" hidden>×</button>
         </div>
         <div id="list"></div>
+        <label id="extra-filter"><input type="checkbox" id="show-extra">显示其他地区<span>默认不计入进度</span></label>
       </section>
     </div>
     <footer>地图数据来自 <a href="https://www.naturalearthdata.com/" rel="noreferrer" target="_blank">Natural Earth</a></footer>
@@ -92,6 +95,8 @@
     <div class="directory-title"><h2 id="place-title"></h2><button id="close" aria-label="关闭">×</button></div>
     <p id="place-info"></p>
     <p id="distance" hidden></p>
+    <p id="crossing" hidden>南北往来须从指定检查站过绿线，会查验旅行证件。<a href="https://eur-lex.europa.eu/eli/reg/2004/866/2008-06-27/eng" target="_blank" rel="noopener noreferrer">过线规定 ↗</a></p>
+    <p id="extra-info" hidden>其他地区 · 勾选「显示其他地区」后计入地点统计。</p>
     <details id="entry-detail">
       <summary id="entry-title"></summary>
       <div id="entry-rules"></div>

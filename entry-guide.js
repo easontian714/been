@@ -53,8 +53,10 @@ const entryGuide = (() => {
   }
   add('CA', 'required', '持中国普通护照赴加拿大旅游，通常需提前办理加拿大访客签证。仅有美签不能免办。',
     'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html');
-  add('JP', 'required', '持中国普通护照赴日本旅游，需提前办好日本签证。',
-    'https://www.shanghai.cn.emb-japan.go.jp/itpr_zh/visa_c.html');
+  add('JP', 'jp', '确认签证仍在有效期内、允许旅游且还有入境次数。已使用的单次签证不能再次入境。',
+    'https://www.mofa.go.jp/j_info/visit/visa/procedure/validity.html');
+  add('KR', 'kr', '确认签证适用于本次旅行，核对有效期、剩余入境次数和获准停留天数。',
+    'https://overseas.mofa.go.kr/cn-zh/wpge/m_1199/contents.do');
   add('GG JE IM', 'uk', '持允许对应访问的有效英签，直达或经英国等共同旅行区内相关地点前往。核实许可范围、行程和回程要求。',
     'https://www.gov.uk/guidance/travelling-between-the-uk-and-ireland-isle-of-man-guernsey-or-jersey');
   add('IE', 'uk', '仅限符合短期豁免计划的英国短期签证，且本次须已凭该签证合法入境英国。最多 90 天且不超过本次英国许可的剩余期限。英国工签或长期居留本身不适用。',
@@ -65,7 +67,7 @@ const entryGuide = (() => {
     'https://cs.mfa.gov.cn/zggmcg/ljmdd/oz_652287/sewy_654521/rjjl_654531/');
   add('MD', 'sch uk us', '持有效非过境签证，每 180 天内累计最多 90 天。',
     'https://cs.mfa.gov.cn/zggmcg/ljmdd/oz_652287/medw_654149/rjjl_654159/');
-  add('MX', 'sch uk us', '须持有效多次入境签证，限旅游等非受雇访问。电子签证或居留身份请另向使馆核实。',
+  add('MX', 'sch uk us jp', '须持有效多次入境签证，限旅游等非受雇访问。电子签证或居留身份请另向使馆核实。',
     'https://embamex.sre.gob.mx/china/index.php/es/visas2');
   add('PE', 'sch uk us', '适用于旅游或商务，入境时所持签证须至少还有 6 个月有效期。',
     'https://www.consulado.pe/es/shanghai/Paginas/Chino.aspx');
@@ -73,8 +75,10 @@ const entryGuide = (() => {
     'https://www.cancilleria.gov.co/sites/default/files/atencion-ciudadano/2026-03/paises-que-requieren-visa-y-que-exigen-visa-12-de-agosto-de-2024.pdf#page=3');
   add('DO', 'sch uk us', '旅游须持有效多次入境签证，申根签需核对签发国是否属于欧盟。',
     'https://consultas.mirex.gob.do/servicios/visas/consulta-de-requisitos-para-extranjeros-ingresar-a-la-republica-dominicana/results?condicion=Extranjeros&country=42&tipoPasaporte=Ordinario&tipoVisa=visa_ts');
-  add('PA', 'sch uk us', '按移民局清单，签发地须为英国、美国或欧盟成员国等。非欧盟申根签发地不可直接套用，须再核实签证使用记录及余期要求。',
+  add('PA', 'sch uk us jp kr', '持日本、韩国、英国、美国或欧盟成员国签发的有效签证可申请免签入境。非欧盟国家签发的申根签不一定适用。',
     'https://www.migracion.gob.pa/wp-content/uploads/2026/09/Nacionales-que-requieren-Visa-de-Acuerdo-a-Pasaporte-ordinario.pdf#page=7');
+  add('GE', 'jp kr', '另可凭入境当天有效的日本或韩国签证入境，须出示证明。此途径每 180 天内最多停留 90 天。',
+    'https://france.mfa.gov.ge/fr/pays-pouvant-entrer-en-georgie-sans-visa-dans-des-conditions-appropriees');
   add('AW BQ CW SX', 'sch uk us', '须持有效多次入境签证。此处指荷属加勒比地区，含荷属圣马丁。',
     'https://www.netherlandsworldwide.nl/caribbean-visa/visa-needed-caribbean');
   add('AR', 'us', '适用美签包括 B1/B2、B1、B2、J、O、P1–P3、E、H-1B。旅游或商务最多 30 天。',

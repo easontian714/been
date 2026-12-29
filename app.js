@@ -4,6 +4,18 @@ const cloud = supabase.createClient(
   'sb_publishable_vdYBIgEmwnEhOU9zR2jmUg_ZlcbFRBf'
 );
 const regions = ['亚洲', '欧洲', '北美洲', '南美洲', '非洲', '大洋洲', '南极洲'];
+// This is a travel checklist, not a classification of sovereignty. Keep the 195
+// countries, Antarctica itself, and areas with separate immigration or entry
+// formalities. The remaining map features are still searchable and editable.
+const separateAreas = new Set([
+  'HK', 'MO', 'TW', 'FO', 'GI', 'SJ', 'XK', 'XS', 'GL', 'GS',
+  'AI', 'BM', 'FK', 'KY', 'MS', 'PN', 'SH', 'TC', 'VG',
+  'AW', 'BQ', 'CW', 'SX', 'AS', 'GU', 'MP', 'VI', 'CK', 'NU', 'TK',
+  'BL', 'GF', 'GP', 'MF', 'MQ', 'NC', 'PF', 'PM', 'RE', 'WF', 'YT'
+]);
+function inChecklist(place) {
+  return !place.extra || $('show-extra').checked;
+}
 const labels = { visited: '去过', explore: '没去过', wish: '想去' };
 const colors = { visited: '#f7ac35', explore: '#21877b', wish: '#9154bc', other: '#a7beb8', past: '#fff9ea', origin: '#133f3c' };
 const locations = {
@@ -47,6 +59,7 @@ function clearAccount() {
   userId = null;
   footprints.clear();
   $('only-wish').checked = false;
+  $('show-extra').checked = false;
   $('entry-type').value = '';
   visitRows.replaceChildren();
   selected = null;
@@ -88,7 +101,7 @@ async function connect(session) {
     }
     const [result, data] = await Promise.all([
       cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
-      fetch('world.json?v=7').then(response => {
+      fetch('world.json?v=11').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
       })
@@ -100,12 +113,18 @@ async function connect(session) {
     $('email').title = user.email;
     places = data.places.sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region)
       || a.name.localeCompare(b.name, 'zh-CN'));
+    for (const place of places) {
+      place.extra = !place.country && place.code !== 'AQ' && !separateAreas.has(place.code);
+    }
     loadEntryRules();
     byCode = new Map(places.map(place => [place.code, place]));
     for (const row of result.data) {
       if (row.status === 'lived') row.status = 'visited';
       if (byCode.has(row.code)) footprints.set(row.code, row);
     }
+    // Keep a legacy north-only record accessible under the single Cyprus pin.
+    const north = result.data.find(row => row.code === 'XN');
+    if (north && !footprints.has('CY')) footprints.set('CY', north);
     drawMap(data);
     fillOrigins();
     $('gate').hidden = true;
@@ -186,7 +205,7 @@ function distanceTo(place) {
   return Math.round(12742 * Math.asin(Math.sqrt(Math.min(1, h))));
 }
 
-const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签', required: '需要另办签证' };
+const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签', jp: '日签', kr: '韩签', required: '需要另办签证' };
 
 function loadEntryRules() {
   const day = new Date().toISOString().slice(0, 10);
@@ -205,6 +224,8 @@ function matchesEntry(place) {
 function entrySummary(place) {
   const keys = place.entryKeys;
   if (keys.includes('required')) return entryLabels.required;
+  if (place.code === 'JP') return '可凭有效日本签证入境';
+  if (place.code === 'KR') return '可凭有效韩国签证入境';
   if (keys.includes('cn')) return '中国普通护照免签';
   if (keys.includes('zone')) return '持有效申根签可入境';
   if (place.rules.some(rule => rule.note.startsWith('特殊条件'))) return '普通申根签不适用 · 特定法签可豁免';
@@ -268,9 +289,12 @@ function renderLegend() {
 }
 
 function render() {
-  const active = places.filter(matchesView);
+  const checklist = places.filter(inChecklist);
+  const active = checklist.filter(matchesView);
   const scope = region ? active.filter(place => place.region === region) : active;
-  const regionTotal = region && places.filter(place => place.region === region).length;
+  const regionTotal = region && checklist.filter(place => place.region === region).length;
+  $('extra-filter').hidden = !!region && !places.some(p => p.extra && p.region === region);
+  $('extra-filter').querySelector('span').textContent = $('show-extra').checked ? '已计入地点统计' : '默认不计入进度';
   const exploring = view === 'explore';
   const wishesOnly = exploring && $('only-wish').checked;
   document.body.classList.toggle('exploring', exploring);
@@ -287,7 +311,7 @@ function render() {
   $('detail').textContent = region
     ? region + (exploring ? ' · 共 ' + regionTotal + ' 个地点' : ' · 还剩 ' + (regionTotal - scope.length) + ' 个')
     : '共 ' + active.length + ' 个地点';
-  $('detail').title = '国家数含联合国成员及观察员，地点数另含其他地区。';
+  $('detail').title = '国家按 195 个统计。地点默认另计通常需要单独过关或办理入境许可的地区和南极洲。';
   renderLegend();
   $('list-title').textContent = exploring ? (wishesOnly ? '想去的地方' : '没去过的地方')
     : region === '南极洲' ? '南极洲及周边岛屿' : region || (adding ? '选择地点' : '去过的地方');
@@ -297,7 +321,7 @@ function render() {
   for (const button of viewButtons) button.setAttribute('aria-pressed', button.dataset.view === view);
   $('regions').replaceChildren();
   for (const name of regions) {
-    const total = places.filter(place => place.region === name).length;
+    const total = checklist.filter(place => place.region === name).length;
     const amount = active.filter(place => place.region === name).length;
     const button = document.createElement('button');
     button.setAttribute('aria-pressed', name === region);
@@ -313,10 +337,10 @@ function render() {
     $('regions').append(button);
   }
   for (const place of places) {
-    const isActive = matchesView(place);
+    const isActive = inChecklist(place) && matchesView(place);
     for (const shape of place.shapes) {
       shape.classList.toggle('marked', isActive);
-      shape.classList.toggle('wish', (!exploring || isActive) && footprints.get(place.code)?.status === 'wish');
+      shape.classList.toggle('wish', inChecklist(place) && (!exploring || isActive) && footprints.get(place.code)?.status === 'wish');
       shape.classList.toggle('dim', !!region && place.region !== region);
     }
   }
@@ -344,9 +368,10 @@ function renderList() {
   list.classList.toggle('regional', overview);
   const results = places.filter(place => {
     if (region && place.region !== region) return false;
+    if (!query && !inChecklist(place)) return false;
     if (exploring && !matchesView(place)) return false;
     if (!query) return overview || adding || matchesView(place);
-    return [place.name, place.en, place.code, place.region].some(s => s.toLowerCase().includes(query));
+    return [place.name, place.en, place.code, place.region, ...(place.aliases || [])].some(s => s.toLowerCase().includes(query));
   });
   if (exploring) results.sort((a, b) => distanceTo(a) - distanceTo(b));
   if (overview) results.sort((a, b) => Number(matchesView(b)) - Number(matchesView(a)));
@@ -456,6 +481,7 @@ $('add').onclick = () => {
   if (open) $('search').focus();
 };
 $('entry-type').onchange = () => { resetSearch(); render(); };
+$('show-extra').onchange = () => { resetSearch(); render(); };
 $('only-wish').onchange = () => { resetSearch(); render(); };
 $('origin').onchange = () => { updatePins(); renderList(); };
 for (const button of viewButtons) {
@@ -562,6 +588,8 @@ function openEditor(place) {
   clearHighlight();
   selected = place;
   showEntryDetails(place);
+  $('crossing').hidden = place.code !== 'CY';
+  $('extra-info').hidden = !place.extra;
   $('place-title').textContent = flag(place.code) + ' ' + displayName(place);
   $('place-info').textContent = place.en + ' · ' + place.region;
   $('distance').hidden = view !== 'explore';
@@ -592,7 +620,8 @@ async function save(status) {
   // Switching to the wishlist hides past trips without erasing them.
   const visits = status && status !== 'wish' ? readVisits() : footprints.get(code)?.visits || [];
   if (!visits) return;
-  const record = { user_id: userId, code, status, visits };
+  const storageCode = footprints.get(code)?.code || code;
+  const record = { user_id: userId, code: storageCode, status, visits };
   const controls = editor.querySelectorAll('button, input');
   saving = true;
   controls.forEach(control => { control.disabled = true; });
@@ -600,7 +629,7 @@ async function save(status) {
   try {
     const result = status
       ? await cloud.from('ilr_footprints').upsert(record, { onConflict: 'user_id,code' }).select('code,status,visits').single()
-      : await cloud.from('ilr_footprints').delete().eq('user_id', userId).eq('code', code);
+      : await cloud.from('ilr_footprints').delete().eq('user_id', userId).eq('code', storageCode);
     if (generation !== request) return;
     if (result.error) throw result.error;
     if (status) footprints.set(code, result.data);
@@ -759,7 +788,7 @@ function updatePins() {
   for (const dot of land.querySelectorAll('circle[data-code]')) {
     const marked = dot.classList.contains('marked') || dot.classList.contains('wish');
     const place = byCode.get(dot.dataset.code);
-    const local = place.region === region && (view === 'visited' || matchesView(place));
+    const local = inChecklist(place) && place.region === region && (view === 'visited' || matchesView(place));
     dot.classList.toggle('local', local);
     const radius = local ? (islandOffsets[place.code] ? 4 : 2.6) : marked ? 2.2 : 1.2;
     dot.setAttribute('r', radius / unit);
@@ -781,7 +810,7 @@ function renderNames(unit) {
   group.replaceChildren();
   if (!region && view !== 'explore' && scale === 1) return;
   const offset = place => region && islandOffsets[place.code];
-  const candidates = places.filter(place => (!region || place.region === region)
+  const candidates = places.filter(place => inChecklist(place) && (!region || place.region === region)
     && (view === 'visited' || matchesView(place))
     && (offset(place) || place.area * unit * unit > 550 || unit > 6 || footprints.get(place.code)?.status === 'wish'));
   candidates.sort((a, b) => Number(!!offset(b)) - Number(!!offset(a)) || b.area - a.area);
