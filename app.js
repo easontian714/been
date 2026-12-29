@@ -186,7 +186,7 @@ function distanceTo(place) {
   return Math.round(12742 * Math.asin(Math.sqrt(Math.min(1, h))));
 }
 
-const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签', required: '需另办签证' };
+const entryLabels = { cn: '护照免签', zone: '申根区', sch: '申根签', uk: '英签', us: '美签', required: '需要另办签证' };
 
 function loadEntryRules() {
   const day = new Date().toISOString().slice(0, 10);
@@ -204,7 +204,7 @@ function matchesEntry(place) {
 
 function entrySummary(place) {
   const keys = place.entryKeys;
-  if (keys.includes('required')) return '需另办' + place.name + '签证';
+  if (keys.includes('required')) return entryLabels.required;
   if (keys.includes('cn')) return '中国普通护照免签';
   if (keys.includes('zone')) return '持有效申根签可入境';
   if (place.rules.some(rule => rule.note.startsWith('特殊条件'))) return '普通申根签不适用 · 特定法签可豁免';
