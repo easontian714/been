@@ -213,7 +213,7 @@ function render() {
   $('detail').title = '国家数含联合国成员及观察员，地点数另含其他地区。';
   renderLegend();
   $('list-title').textContent = exploring ? (wishesOnly ? '想去的地方' : '没去过的地方')
-    : region || (adding ? '选择地点' : '去过的地方');
+    : region === '南极洲' ? '南极洲及周边岛屿' : region || (adding ? '选择地点' : '去过的地方');
   $('add').textContent = adding ? '完成' : '＋ 标记地点';
   $('add').hidden = exploring || !!region;
   document.documentElement.style.setProperty('--accent', colors[wishesOnly ? 'wish' : view]);
@@ -565,12 +565,24 @@ function setMap(zoom, x, y) {
   $('hint').hidden = true;
   if (scale !== previousScale) updatePins();
 }
+// Pixel offsets keep adjacent islands' names separate at the regional zoom.
+const islandOffsets = {
+  GS: [0, -48], BV: [0, -18], TF: [0, -36], HM: [-36, 16],
+  GG: [-32, 20], JE: [16, 36], IM: [-20, -18]
+};
+
 function updatePins() {
-  renderNames();
+  const unit = land.getScreenCTM()?.a;
+  if (!unit || !$('start-pin')) return;
+  renderNames(unit);
   for (const dot of land.querySelectorAll('circle[data-code]')) {
     const marked = dot.classList.contains('marked') || dot.classList.contains('wish');
-    dot.setAttribute('r', (marked ? 3 : 1.45) / scale);
-    dot.style.display = marked || scale > 2.5 ? '' : 'none';
+    const place = byCode.get(dot.dataset.code);
+    const local = place.region === region && (view === 'visited' || matchesView(place));
+    dot.classList.toggle('local', local);
+    const radius = local ? (islandOffsets[place.code] ? 4 : 2.6) : marked ? 2.2 : 1.2;
+    dot.setAttribute('r', radius / unit);
+    dot.style.display = local || marked || scale > 2.5 ? '' : 'none';
   }
   const pin = $('start-pin');
   pin.style.display = view === 'explore' ? '' : 'none';
@@ -583,25 +595,32 @@ function updatePins() {
   }
 }
 // Positions are in map units. Keep labels legible as the viewport and zoom change.
-function renderNames() {
+function renderNames(unit) {
   const group = $('map-names');
-  if (!group) return;
   group.replaceChildren();
-  const unit = land.getScreenCTM()?.a;
-  if (!unit || (view !== 'explore' && scale === 1)) return;
+  if (!region && view !== 'explore' && scale === 1) return;
+  const offset = place => region && islandOffsets[place.code];
   const candidates = places.filter(place => (!region || place.region === region)
     && (view === 'visited' || matchesView(place))
-    && (place.area * unit * unit > 550 || unit > 6 || footprints.get(place.code)?.status === 'wish'));
-  candidates.sort((a, b) => b.area - a.area);
+    && (offset(place) || place.area * unit * unit > 550 || unit > 6 || footprints.get(place.code)?.status === 'wish'));
+  candidates.sort((a, b) => Number(!!offset(b)) - Number(!!offset(a)) || b.area - a.area);
   const occupied = [];
   group.setAttribute('font-size', 12 / unit);
   group.setAttribute('stroke-width', 3 / unit);
   for (const place of candidates) {
-    const x = place.x * unit;
-    const y = place.y * unit;
+    const [dx, dy] = offset(place) || [0, 0];
+    const x = place.x * unit + dx;
+    const y = place.y * unit + dy;
     const half = place.name.length * 6 + 7;
     if (occupied.some(box => Math.abs(box.y - y) < 22 && Math.abs(box.x - x) < box.half + half)) continue;
-    const node = svg('text', { x: place.x, y: place.y, 'data-code': place.code });
+    if (dy) {
+      const line = svg('line', {
+        x1: place.x, y1: place.y, x2: x / unit, y2: y / unit,
+        'data-code': place.code, 'pointer-events': 'none'
+      });
+      group.append(line);
+    }
+    const node = svg('text', { x: x / unit, y: y / unit, 'data-code': place.code });
     node.textContent = place.name;
     group.append(node);
     occupied.push({ x, y, half });
@@ -610,7 +629,7 @@ function renderNames() {
 new ResizeObserver(() => {
   const place = preview?.place;
   clearHighlight();
-  renderNames();
+  updatePins();
   if (place) highlight(place);
 }).observe(world);
 
@@ -624,7 +643,7 @@ function zoomAt(factor, start, end = start) {
 function focusRegion(name) {
   const focus = {
     亚洲: [2.65, 850, 232], 欧洲: [6, 646, 134], 北美洲: [2.5, 305, 153],
-    南美洲: [3, 418, 360], 非洲: [3, 660, 295], 大洋洲: [3, 1020, 364], 南极洲: [2, 600, 560]
+    南美洲: [3, 418, 360], 非洲: [3, 660, 295], 大洋洲: [3, 1020, 364], 南极洲: [2, 646, 560]
   }[name];
   const [zoom, x, y] = focus;
   setMap(zoom, zoom * (center.x - x), zoom * (center.y - y));

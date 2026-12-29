@@ -218,7 +218,10 @@ body.expanded { overflow: hidden; }
 #land .origin { fill: #133f3c; stroke-width: 2; pointer-events: none; }
 #land [data-code]:hover { fill: #226f69; stroke: white; }
 #land .focused { fill: #ec5436; stroke: white; opacity: 1; }
-#land #map-names text.focused { visibility: hidden; }
+#land circle.local { stroke: #fff; stroke-width: 1.3; }
+#land circle.local:not(.marked):not(.wish):not(.focused) { fill: #537770; }
+#map-names line { stroke: #34645e; stroke-width: 1; vector-effect: non-scaling-stroke; }
+#land #map-names .focused { visibility: hidden; }
 #locator { position: absolute; pointer-events: none; z-index: 1; }
 #locator::before, #locator::after {
   position: absolute; content: ""; transform: translate(-50%, -50%);
