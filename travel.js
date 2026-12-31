@@ -3,7 +3,7 @@ const travel = (() => {
   const id = name => document.getElementById(name);
   const dialog = id('trip-editor');
   const form = id('trip-form');
-  const fields = 'id,country,cities,start_date,end_date,month_only,note,revision';
+  const fields = 'id,country,cities,start_date,end_date,month_only,note,revision,origin_key,missing_date';
   const pad = n => String(n).padStart(2, '0');
   const today = () => {
     const d = new Date();
@@ -53,7 +53,7 @@ const travel = (() => {
     return prefix + show(t.start) + ' 至 ' + (year(t.start)!==year(t.end) ? year(t.end) : '') + show(t.end);
   }
   function title(t) {
-    return [t.country, ...(t.cities?.length ? t.cities : t.linked?.cities || [])].join(' · ');
+    return [t.country, ...(t.cities || [])].join(' · ');
   }
   function status(t) {
     if (t.end < today()) return '已结束';
@@ -65,35 +65,87 @@ const travel = (() => {
     const rough = row.month_only || start.length===7;
     const name = row.country.trim().toLowerCase();
     const place = places.find(p => [p.name,p.en.toLowerCase(),p.code.toLowerCase()].includes(name));
-    return {...row, source, code:place?.code, rough, start:rough?first(start):start, end:rough?last(end):end};
+    const single=row.missing_date==='start' ? ' 返回' : row.missing_date==='end' ? ' 出发' : '';
+    return {...row, source, code:place?.code, single, rough, start:rough?first(start):start, end:rough?last(end):end};
+  }
+  // The ILR app re-inserts its rows on save, so its IDs aren't stable.
+  // Use the original dates even after a Been copy moves to a new month.
+  function sourceKey(t) {
+    const place=t.code || t.country.trim().toLowerCase();
+    return JSON.stringify([place,t.start,t.end,t.rough]);
+  }
+  function mapTrip(code,visit) {
+    const t=normalize({...visit,country:byCode.get(code).name},'map');
+    t.missing_date=!visit.start ? 'start' : !visit.end ? 'end' : null;
+    t.single=t.missing_date==='start' ? ' 返回' : t.missing_date==='end' ? ' 出发' : '';
+    return t;
+  }
+  const copies=new Map();
+  let priorPlaces=[];
+  function covered(code,v) {
+    return (v.start || v.end) && copies.has(sourceKey(mapTrip(code,v)));
+  }
+  // Edited visits are shown as editable Been trips in the map dialog.
+  // Keep their original footprint dates intact for "恢复原记录".
+  function mapVisits(code,visits,summary=false) {
+    if (!summary) return copies.size ? visits.filter(v=>!covered(code,v)) : visits;
+    if (!hasLoaded || readError || footprints.get(code)?.status!=='visited') return visits;
+    const visible=[];
+    const now=today();
+    for (const t of trips) {
+      if (t.code!==code || t.start>now) continue;
+      const start=t.missing_date==='start' ? null : t.rough ? ym(t.start) : t.start;
+      const end=t.missing_date==='end' ? null : t.rough ? ym(t.end) : t.end;
+      if (!visible.some(v=>v.start===start && v.end===end)) visible.push({start,end});
+    }
+    return visible;
+  }
+  function keepOriginals(code,visits) {
+    const originals=footprints.get(code)?.visits || [];
+    return [...visits,...originals.filter(v=>covered(code,v) &&
+      !visits.some(d=>d.start===v.start && d.end===v.end))];
   }
   function refresh() {
-    trips = plans.map(t => normalize(t,'own'));
-    for (const row of imported) {
-      const t = normalize(row,'ilr');
-      const match = trips.find(p => p.source==='own' && !p.rough && !p.linked &&
-        (p.code || p.country)===(t.code || t.country) && p.start===t.start && p.end===t.end &&
-        (!p.cities.length || !t.cities.length || p.cities.join()===t.cities.join()));
-      if (match) match.linked=t;
-      else trips.push(t);
+    trips=plans.map(t=>normalize(t,'own'));
+    copies.clear();
+    for (const t of trips) if (t.origin_key) copies.set(t.origin_key,t);
+    function overridden(t) {
+      const copy=copies.get(sourceKey(t));
+      if (copy) copy.hasOriginal=true;
+      return !!copy;
     }
-    // Same person, place and exact range: keep the richer city/note record.
-    const linked = new Set(trips.map(t => [t.code,t.start,t.end,t.rough].join('|')));
+    for (const row of imported) {
+      const t=normalize(row,'ilr');
+      if (overridden(t)) continue;
+      const match=trips.find(p=>p.source==='own' && !p.origin_key && !p.linked &&
+        sourceKey(p)===sourceKey(t) &&
+        (!p.cities.length || !t.cities.length || p.cities.join()===t.cities.join()));
+      if (match) {
+        match.linked=t;
+        match.cities=match.cities.length ? match.cities : t.cities;
+        if (t.note && t.note!==match.note) match.note=[match.note,t.note].filter(Boolean).join('\n');
+      } else trips.push(t);
+    }
+    const linked=new Map(trips.map(t=>[sourceKey(t),t]));
     for (const [code,record] of footprints) {
       if (record.status!=='visited') continue;
       for (const v of record.visits || []) {
         if (!v.start && !v.end) continue;
-        const t = normalize({...v, country:byCode.get(code).name},'map');
-        t.single = !v.start ? ' 返回' : !v.end ? ' 出发' : '';
-        const key=[code,t.start,t.end,t.rough].join('|');
-        if (!linked.has(key)) {
+        const t=mapTrip(code,v);
+        if (overridden(t)) continue;
+        const key=sourceKey(t);
+        const match=linked.get(key);
+        if (match) {
+          if (match.source==='own' && !match.origin_key) match.linked=t;
+        } else {
           trips.push(t);
-          linked.add(key);
+          linked.set(key,t);
         }
       }
     }
-    trips.sort((a,b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+    trips.sort((a,b)=>a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
     paint();
+    if (page==='map') render();
   }
   function clear() {
     loadId++;
@@ -102,6 +154,8 @@ const travel = (() => {
     scale = 'month';
     cursor = today();
     filter = 'all';
+    copies.clear();
+    priorPlaces=[];
     plans = [];
     imported = [];
     trips = [];
@@ -128,13 +182,15 @@ const travel = (() => {
     }
     const results = await Promise.allSettled([
       cloud.from('been_trips').select(fields).eq('user_id',userId),
-      cloud.from('ilr_trips').select('id,country,cities,depart_uk_date,return_uk_date,note').eq('user_id',userId)
+      cloud.from('ilr_trips').select('id,country,cities,depart_uk_date,return_uk_date,note').eq('user_id',userId),
+      cloud.from('been_prior_places').select('code').eq('user_id',userId)
     ]);
     if (request !== loadId) return;
     const errors = [];
     results.forEach((r,i) => {
-      if (r.status==='rejected' || r.value.error || !Array.isArray(r.value.data)) errors.push(i ? '英国签证记录' : '旅行计划');
-      else if (i) imported = r.value.data;
+      if (r.status==='rejected' || r.value.error || !Array.isArray(r.value.data)) errors.push(['旅行计划','英国签证记录','历史目的地'][i]);
+      else if (i===2) priorPlaces=r.value.data.map(p=>p.code);
+      else if (i===1) imported = r.value.data;
       else plans = r.value.data;
     });
     hasLoaded = true;
@@ -183,7 +239,7 @@ const travel = (() => {
     }
     id('map-page').hidden = page!=='map';
     id('planner').hidden = page==='map';
-    if (page==='map') updatePins();
+    if (page==='map') render();
     else clearHighlight();
     paint();
   }
@@ -198,10 +254,10 @@ const travel = (() => {
     const box = id('related-trips');
     box.replaceChildren();
     for (const t of trips.filter(t => t.code===place.code && t.source!=='map')) {
-      box.append(button(range(t,true)+' · '+status(t),'',() => {
+      box.append(button(range(t,true)+' · 编辑','',() => {
         editor.close();
         if (document.body.classList.contains('expanded')) id('expand').click();
-        showMonth(t.start);
+        edit(t);
       }));
     }
     id('plan-here').onclick = () => {
@@ -245,7 +301,7 @@ const travel = (() => {
     picker.replaceChildren(...[...years].sort().reverse().map(y=>new Option(y+'年',y)),new Option('全部年份','all'));
     if (selected==='all' || years.has(selected)) picker.value=selected;
     const period=picker.value==='all' ? '' : picker.value;
-    const stats=tripStats.summarize(groups,now,period);
+    const stats=tripStats.summarize(groups,now,period,priorPlaces);
     const {count,ranked,fresh,months,partial}=stats;
     if (!ranked.length) {
       box.append(el('p','stats-empty','还没有已出发的行程。'));
@@ -340,16 +396,11 @@ const travel = (() => {
     layout.append(chart,places);
     box.append(totals,layout);
     if (partial) box.append(el('p','stats-caption',partial+' 趟行程日期不完整，未计入天数。'));
-    const rules=el('details','stats-rules');
-    rules.append(el('summary','','怎么算的？'),el('p','',
-      '只统计已出发的旅行记录。日期重叠算一趟，每个目的地各记一次。跨年按出发年份计次，天数按所在年份分开算，含首尾两天，最多算到今天。首次记录以最早一条有日期的行程为准。'));
-    box.append(rules);
   }
   id('stats-year').onchange=renderStats;
 
   function tripRow(t, compact = false) {
     const row = el('article','trip-item'+(compact?' compact':''));
-    if (t.source==='ilr') row.dataset.ilr=t.id;
     const info = el('div','trip-info');
     const heading = el('h3','',title(t));
     if (t.code) heading.prepend(el('span','country-flag',flag(t.code)));
@@ -357,12 +408,9 @@ const travel = (() => {
     if (!t.rough && !t.single) meta.append(' · '+days(t.start,t.end)+' 天');
     info.append(heading,meta);
     if (!compact && t.note) info.append(el('p','trip-note',t.note));
-    if (!compact && t.linked && t.linked.note && t.linked.note!==t.note) info.append(el('p','trip-note',t.linked.note));
     const actions = el('div','trip-buttons');
-    if (t.source==='own') actions.append(button('编辑','',()=>edit(t)));
-    if (t.source==='map') actions.append(button('编辑足迹','',()=>openEditor(byCode.get(t.code))));
-    row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)));
-    if (actions.childElementCount) row.append(actions);
+    actions.append(button('编辑','',()=>edit(t)));
+    row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)),actions);
     return row;
   }
   function empty(box, date) {
@@ -433,8 +481,9 @@ const travel = (() => {
     for (let i=0;i<7;i++) {
       const d = shift(start,i);
       const names = shown.filter(t=>overlap(t,d,d)).map(eventName);
-      const label = year(d)+day(d)+' '+names.join('，')+'，添加行程';
+      const label = [year(d)+day(d),...names].join('，');
       const cell = button('','date-cell',()=>edit(null,d),label);
+      cell.ariaLabel=label+'，添加行程';
       cell.style.gridColumn = i+1;
       cell.classList.toggle('weekend',i>=5);
       cell.classList.toggle('outside',scale==='month' && ym(d)!==ym(cursor));
@@ -454,7 +503,7 @@ const travel = (() => {
       lanes[lane]=right;
       const text = eventName(t);
       const bar = t.type ? el('span','bar '+t.type,text) :
-        button(text,'bar journey',()=>reveal(t),text+'，'+range(t,true));
+        button(text,'bar journey',()=>edit(t),text+'，'+range(t,true));
       if (t.type) bar.title = text+' '+range(t,true);
       bar.style.gridColumn = left+' / '+(right+1);
       bar.style.gridRow = lane+2;
@@ -464,16 +513,6 @@ const travel = (() => {
     }
     row.style.setProperty('--lanes',Math.max(2,lanes.length));
     return row;
-  }
-  function reveal(t) {
-    if (t.source==='own') return edit(t);
-    if (t.source==='map') return openEditor(byCode.get(t.code));
-    id('trip-search').value = t.country;
-    filter = 'all';
-    document.querySelector('[data-page=trips]').click();
-    const node = [...id('itinerary').children].find(el=>el.dataset.ilr===String(t.id));
-    node?.scrollIntoView({block:'center'});
-    node?.classList.add('focused');
   }
   function miniMonth(start, events, periodTrips) {
     const end = last(start);
@@ -594,9 +633,13 @@ const travel = (() => {
     id('cities').value=t?.cities?.join('、') || '';
     id('month-only').checked=!!t?.rough;
     id('trip-note').value=t?.note || '';
-    id('delete-trip').hidden=!t;
+    id('delete-trip').hidden=t?.source!=='own';
+    id('delete-trip').textContent=t?.hasOriginal ? '恢复原记录' : '删除行程';
+    id('depart').required=t?.missing_date!=='start';
+    id('return').required=t?.missing_date!=='end';
     id('travel-error').hidden=true;
-    setDates(t?.start || date,t?.end || date);
+    setDates(t?.missing_date==='start' ? '' : t?.start || date,
+      t?.missing_date==='end' ? '' : t?.end || date);
     let draft = t?.rough ? [] : [id('depart').value,id('return').value];
     id('month-only').onchange=()=>{
       const dates=[id('depart').value,id('return').value];
@@ -631,21 +674,27 @@ const travel = (() => {
     const start=id('depart').value;
     const end=id('return').value;
     if (!remove && !country) return fail('请填写目的地。');
-    if (!remove && (!start || !end || end<start)) return fail('请核对出发和返回时间。');
+    if (!remove && ((!start && !end) || (start && end && end<start))) return fail('请核对出发和返回时间。');
+    const current=editing;
+    const own=current?.source==='own';
+    if (remove && !own) return;
+    const origin=current?.origin_key || (current && (!own || current.linked) ? sourceKey(current) : null);
+    const a=start || end;
+    const b=end || start;
     const data={
       user_id:userId,country,
       cities:id('cities').value.split(/[、,，\n]/).map(s=>s.trim()).filter(Boolean),
-      start_date:rough?first(start):start,end_date:rough?first(end):end,month_only:rough,
+      origin_key:origin,missing_date:!start ? 'start' : !end ? 'end' : null,
+      start_date:rough && a?first(a):a,end_date:rough && b?first(b):b,month_only:rough,
       note:id('trip-note').value.trim()
     };
     const request=generation;
-    const current=editing;
     const wasLoading=!hasLoaded || readError;
     loadId++;
     setBusy(true);
     try {
       const table=cloud.from('been_trips');
-      const query=current ?
+      const query=own ?
         (remove?table.delete():table.update({...data,revision:current.revision+1}))
           .eq('user_id',userId).eq('id',current.id).eq('revision',current.revision)
         : table.insert(data);
@@ -657,16 +706,16 @@ const travel = (() => {
       dialog.close();
       if (!remove) {
         cursor=data.start_date;
-        if (page==='map') showMonth(cursor);
+        if (page==='map' && !current) showMonth(cursor);
         if (page==='trips') {
           id('trip-search').value='';
           filter='all';
         }
       }
       refresh();
-      notify(remove?'行程已删除':'行程已保存');
+      notify(remove ? (current.hasOriginal ? '已恢复原记录' : '行程已删除') : '行程已保存');
     } catch (err) {
-      if (request===generation) fail(err?.code==='PGRST116'?'行程已在其他页面更改，请刷新后重试。':'未能保存，请检查网络后重试。');
+      if (request===generation) fail(['PGRST116','23505'].includes(err?.code)?'行程已在其他页面更改，请刷新后重试。':'未能保存，请检查网络后重试。');
     } finally {
       if (request===generation) {
         setBusy(false);
@@ -676,7 +725,9 @@ const travel = (() => {
   }
   form.onsubmit=e=>{e.preventDefault();persist(false);};
   id('delete-trip').onclick=()=>{
-    if (editing && confirm('删除「'+title(editing)+'」的这次行程？')) persist(true);
+    if (editing?.source!=='own') return;
+    const prompt=editing.hasOriginal ? '放弃在 Been 的修改，恢复原记录？' : '删除「'+title(editing)+'」的这次行程？';
+    if (confirm(prompt)) persist(true);
   };
-  return {start,clear,refresh,showRelated,rememberPage};
+  return {start,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals};
 })();

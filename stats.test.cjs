@@ -51,3 +51,11 @@ test('first record follows the earliest known year and normalized code',()=>{
   assert.equal(report(rows,'').ranked.length,2);
   assert.equal(report([],'2028').days,0);
 });
+
+test('a previously known destination keeps its trips, days and rank without a first visit tag',()=>{
+  const now='2028-12-31';
+  const history=stats.history([{...trip('A','2028-10-01','2028-10-03'),code:'AA'}],now);
+  const s=stats.summarize(history,now,'2028',['AA']);
+  assert.deepEqual([s.count,s.days,s.ranked[0].count,s.fresh],[1,3,1,0]);
+  assert.equal(stats.summarize(history,now,'2028').fresh,1);
+});

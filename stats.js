@@ -26,11 +26,11 @@ const tripStats = (() => {
     return group(started);
   }
 
-  function summarize(groups, now, year) {
+  function summarize(groups, now, year, priorPlaces=[]) {
     const from=year ? year+'-01-01' : '0001-01-01';
     const to=year && year+'-12-31'<now ? year+'-12-31' : now;
     const months=Array.from({length:12},()=>[]);
-    const previous=new Set();
+    const previous=new Set(priorPlaces);
     const places=new Map();
     let days=0, count=0, partial=0;
     for (const g of groups) {

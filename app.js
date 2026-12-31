@@ -410,7 +410,8 @@ function renderList() {
       text.append(suffix);
     }
     const info = document.createElement('small');
-    const { status, visits } = footprints.get(place.code) || {};
+    const { status, visits:rawVisits=[] } = footprints.get(place.code) || {};
+    const visits=travel.mapVisits(place.code,rawVisits,true);
     if ((exploring || overview) && status !== 'visited' && place.entryKeys.length) {
       const badges = document.createElement('span');
       badges.className = 'entry-badges';
@@ -603,7 +604,8 @@ function openEditor(place) {
   $('remove').hidden = !existing;
   $('error').hidden = true;
   visitRows.replaceChildren();
-  if (existing?.visits?.length) existing.visits.forEach(addVisit);
+  const dates=travel.mapVisits(place.code,existing?.visits || []);
+  if (dates.length) dates.forEach(addVisit);
   else addVisit();
   choose(existing?.status ?? 'wish');
   travel.showRelated(place);
@@ -624,7 +626,7 @@ async function save(status) {
   const visits = status && status !== 'wish' ? readVisits() : footprints.get(code)?.visits || [];
   if (!visits) return;
   const storageCode = footprints.get(code)?.code || code;
-  const record = { user_id: userId, code: storageCode, status, visits };
+  const record = { user_id: userId, code: storageCode, status, visits:travel.keepOriginals(code,visits) };
   const controls = editor.querySelectorAll('button, input');
   saving = true;
   controls.forEach(control => { control.disabled = true; });
