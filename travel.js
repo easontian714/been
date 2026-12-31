@@ -173,6 +173,24 @@ const travel = (() => {
     id('travel-message').hidden = true;
     id('email').removeAttribute('title');
   }
+  function ownQueries() {
+    return [
+      cloud.from('been_trips').select(fields).eq('user_id',userId),
+      cloud.from('ilr_trips').select('id,country,cities,depart_uk_date,return_uk_date,note').eq('user_id',userId),
+      cloud.from('been_prior_places').select('code,is_home').eq('user_id',userId)
+    ];
+  }
+  async function ownSnapshot() {
+    const results=await Promise.all([
+      cloud.from('ilr_footprints').select('code,status,visits').eq('user_id',userId),
+      ...ownQueries()
+    ]);
+    const [footprints,plans,imported,prior]=results.map(({data,error})=>{
+      if (error || !Array.isArray(data)) throw Error('Incomplete travel data');
+      return data;
+    });
+    return {footprints,plans,imported,prior};
+  }
   async function load() {
     if (sharing.readOnly || !userId || busy) return;
     const request = ++loadId;
@@ -181,11 +199,7 @@ const travel = (() => {
       message.hidden = false;
       message.textContent = '正在读取旅行记录…';
     }
-    const results = await Promise.allSettled([
-      cloud.from('been_trips').select(fields).eq('user_id',userId),
-      cloud.from('ilr_trips').select('id,country,cities,depart_uk_date,return_uk_date,note').eq('user_id',userId),
-      cloud.from('been_prior_places').select('code,is_home').eq('user_id',userId)
-    ]);
+    const results = await Promise.allSettled(ownQueries());
     if (request !== loadId) return;
     const errors = [];
     results.forEach((r,i) => {
@@ -226,6 +240,12 @@ const travel = (() => {
   }
   window.addEventListener('hashchange',()=>{ if (userId) followRoute(); });
   function showSnapshot(data) {
+    // An earlier refresh of the personal view must never overwrite a shared view.
+    loadId++;
+    editing=null;
+    form.reset();
+    for (const name of ['itinerary','related-trips','calendar','agenda','stats-content','travel-message']) id(name).replaceChildren();
+    id('travel-message').hidden=true;
     plans=data.plans;
     imported=data.imported;
     priorPlaces=data.prior;
@@ -755,5 +775,5 @@ const travel = (() => {
     const prompt=editing.hasOriginal ? '放弃在 Been 的修改，恢复原记录？' : '删除「'+title(editing)+'」的这次行程？';
     if (confirm(prompt)) persist(true);
   };
-  return {start,showSnapshot,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals,isHome};
+  return {start,ownSnapshot,showSnapshot,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals,isHome};
 })();

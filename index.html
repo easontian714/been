@@ -10,11 +10,11 @@
   <link rel="stylesheet" href="style.css?v=19">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=11"></script>
-  <link rel="stylesheet" href="travel.css?v=21">
+  <link rel="stylesheet" href="travel.css?v=22">
   <script defer src="holidays.js?v=13"></script>
   <script defer src="stats.js?v=18"></script>
-  <script defer src="sharing.js?v=21"></script>
-  <script defer src="travel.js?v=21"></script>
+  <script defer src="sharing.js?v=22"></script>
+  <script defer src="travel.js?v=22"></script>
   <script defer src="app.js?v=21"></script>
 </head>
 <body>
@@ -27,7 +27,17 @@
   </main>
   <main id="atlas" hidden>
     <header>
-      <h1><img src="favicon.svg" alt="" width="38" height="38"><span id="view-title">我的足迹</span></h1>
+      <h1>
+        <img src="favicon.svg" alt="" width="38" height="38">
+        <span class="view-picker">
+          <span id="view-title">我的足迹</span>
+          <span id="share-bar" hidden>
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg>
+            <select id="share-switch" aria-label="切换足迹"></select>
+          </span>
+        </span>
+        <span id="shared-status" role="status" hidden>只读</span>
+      </h1>
       <nav id="sections" aria-label="主要页面">
         <button data-page="map" aria-current="page">地图</button>
         <button data-page="trips">旅行记录</button>
@@ -36,11 +46,6 @@
       </nav>
       <div class="account"><span id="email"></span><button id="manage-shares">共享</button><button id="logout">退出</button></div>
     </header>
-    <div id="share-bar" hidden>
-      <label for="share-switch">查看足迹</label>
-      <select id="share-switch"></select>
-      <span id="shared-status" hidden>只读</span>
-    </div>
     <div id="map-page">
     <section class="overview">
       <div class="summary" aria-live="polite">

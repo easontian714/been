@@ -5,17 +5,85 @@ const sharing=(()=>{
   const dialog=el('share-dialog');
   const form=el('share-form');
   const selector=el('share-switch');
-  let active=null, timer, checking=false;
+  let active=null, timer, checking=false, switching=false, available=[];
+  let viewRequest=0;
   const valid=id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id || '');
   function link(id) {
     const url=new URL('./',location.href);
     if (valid(id)) url.searchParams.set('share',id);
     return url;
   }
-  function switchTo(id) {
+  function updateAddress(id) {
     const url=link(id);
     url.hash=location.hash;
-    location.replace(url.href);
+    history.replaceState(null,'',url.href);
+  }
+  function setSwitching(value) {
+    switching=value;
+    selector.disabled=value;
+    // Keep the old title and data together until the new data is complete.
+    for (const id of ['map-page','planner','manage-shares']) el(id).inert=value;
+    el('atlas').setAttribute('aria-busy',String(value));
+  }
+  function closeDetails() {
+    if (editor.open) editor.close();
+    el('trip-detail').close();
+    el('detail-content').replaceChildren();
+    el('detail-name').textContent='';
+  }
+  function applyData(data) {
+    closeDetails();
+    selected=null;
+    adding=false;
+    visitRows.replaceChildren();
+    clearHighlight();
+    loadFootprints(data.footprints);
+    travel.showSnapshot(data);
+  }
+  async function switchTo(id,revoked=false) {
+    if (switching || !userId) return;
+    const request=++viewRequest;
+    checking=false;
+    setSwitching(true);
+    let committing=false;
+    try {
+      const rows=id ? await incoming(id) : available;
+      if (request!==viewRequest) return;
+      const next=rows.find(row=>row.share_id===id && row.snapshot) || null;
+      if (id && !next && (!active || rows.some(row=>row.share_id===active.share_id))) {
+        showViews(rows,active);
+        notify('该共享已取消或不可用');
+        return;
+      }
+      if (id && !next) revoked=true;
+      if (revoked) {
+        closeDetails();
+        gate('共享已取消，正在返回我的足迹…');
+      }
+      const data=next ? next.snapshot : await travel.ownSnapshot();
+      if (request!==viewRequest) return;
+      committing=true;
+      active=next;
+      updateAddress(active?.share_id);
+      showViews(rows,active);
+      if (revoked) {
+        el('gate').hidden=true;
+        el('atlas').hidden=false;
+        notify('共享已取消，已返回我的足迹');
+      }
+      applyData(data);
+    } catch {
+      if (request!==viewRequest) return;
+      if (revoked || committing) {
+        clearAccount();
+        gate('无法读取足迹，请重新加载。','retry');
+      } else {
+        selector.value=active?.share_id || '';
+        notify('切换失败，已保留当前足迹，请重试');
+      }
+    } finally {
+      if (request===viewRequest) setSwitching(false);
+    }
   }
   function remember() {
     const id=new URLSearchParams(location.search).get('share');
@@ -25,6 +93,9 @@ const sharing=(()=>{
     } catch {}
   }
   function reset() {
+    viewRequest++;
+    setSwitching(false);
+    available=[];
     clearInterval(timer);
     checking=false;
     active=null;
@@ -37,12 +108,14 @@ const sharing=(()=>{
     el('share-message').textContent='';
     form.reset();
     dialog.close();
-    el('trip-detail').close();
-    el('detail-content').replaceChildren();
-    el('detail-name').textContent='';
+    closeDetails();
   }
 
   function showViews(rows,current) {
+    // Retain menu labels only. Never reuse another person's data on a later switch.
+    available=rows.map(({share_id,display_name})=>({share_id,display_name}));
+    clearInterval(timer);
+    if (current) timer=setInterval(recheck,60000);
     selector.replaceChildren(new Option('我的足迹',''));
     for (const row of rows) selector.append(new Option(row.display_name+' 的足迹',row.share_id));
     selector.value=current?.share_id || '';
@@ -78,44 +151,34 @@ const sharing=(()=>{
     try { sessionStorage.removeItem('been-share'); } catch {}
     active=rows.find(r=>r.share_id===id && r.snapshot) || null;
     if (id) {
-      const target=link(active?.share_id);
-      target.hash=location.hash;
-      history.replaceState(null,'',target.href);
+      updateAddress(active?.share_id);
       if (!active) notify('当前账号无权查看或共享已取消，已打开自己的足迹');
     }
     showViews(rows,active);
-    if (active) timer=setInterval(recheck,60000);
     return active?.snapshot;
   }
   async function recheck() {
-    if (!active || !userId || checking || document.hidden) return;
-    const request=generation;
+    if (!active || !userId || checking || switching || document.hidden) return;
+    const request=viewRequest;
     checking=true;
     try {
       const rows=await incoming(active.share_id);
-      if (request!==generation) return;
+      if (request!==viewRequest) return;
       const next=rows.find(r=>r.share_id===active.share_id && r.snapshot);
       if (!next) {
-        clearAccount();
-        gate('共享已取消，正在返回我的足迹…');
-        switchTo('');
-        return;
+        available=rows;
+        return switchTo('',true);
       }
-      if (JSON.stringify(active.snapshot)!==JSON.stringify(next.snapshot)) {
-        if (editor.open) editor.close();
-        el('trip-detail').close();
-        loadFootprints(next.snapshot.footprints);
-        travel.showSnapshot(next.snapshot);
-      }
+      if (JSON.stringify(active.snapshot)!==JSON.stringify(next.snapshot)) applyData(next.snapshot);
       active=next;
       showViews(rows,active);
     } catch {
-      if (request===generation) {
+      if (request===viewRequest) {
         clearAccount();
         gate('暂时无法核实共享权限，请重新加载。','retry');
       }
     } finally {
-      if (request===generation) checking=false;
+      if (request===viewRequest) checking=false;
     }
   }
   document.addEventListener('visibilitychange',recheck);
