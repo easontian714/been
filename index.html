@@ -10,7 +10,10 @@
   <link rel="stylesheet" href="style.css?v=12">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=11"></script>
-  <script defer src="app.js?v=11"></script>
+  <link rel="stylesheet" href="travel.css?v=13">
+  <script defer src="holidays.js?v=13"></script>
+  <script defer src="travel.js?v=13"></script>
+  <script defer src="app.js?v=13"></script>
 </head>
 <body>
   <main id="gate">
@@ -23,8 +26,14 @@
   <main id="atlas" hidden>
     <header>
       <h1><img src="favicon.svg" alt="" width="38" height="38">我的足迹</h1>
+      <nav id="sections" aria-label="主要页面">
+        <button data-page="map" aria-current="page">地图</button>
+        <button data-page="trips">旅行记录</button>
+        <button data-page="calendar">日历</button>
+      </nav>
       <div class="account"><span id="email"></span><button id="logout">退出</button></div>
     </header>
+    <div id="map-page">
     <section class="overview">
       <div class="summary" aria-live="polite">
         <span><span id="scope-label"></span><strong id="total"></strong><span id="unit"></span></span>
@@ -90,7 +99,73 @@
       </section>
     </div>
     <footer>地图数据来自 <a href="https://www.naturalearthdata.com/" rel="noreferrer" target="_blank">Natural Earth</a></footer>
+    </div>
+    <div id="planner" hidden>
+      <div id="travel-message" role="status" hidden></div>
+      <div class="travel-tools">
+        <h2 id="period" aria-live="polite"></h2>
+        <div id="period-controls">
+          <button id="prev" aria-label="上一月">‹</button>
+          <button id="today">今天</button>
+          <button id="next" aria-label="下一月">›</button>
+        </div>
+        <div class="switch" id="scale-picker" role="group" aria-label="日历视图">
+          <button data-scale="week">周</button><button data-scale="month">月</button><button data-scale="year">年</button>
+        </div>
+        <button class="primary" id="new-trip">＋ 添加行程</button>
+      </div>
+      <section id="trips-page" hidden>
+        <div class="travel-filter">
+          <div class="switch" id="trip-filter" role="group" aria-label="行程筛选">
+            <button data-filter="all">全部</button><button data-filter="next">近期计划</button><button data-filter="past">已结束</button>
+          </div>
+          <input type="search" id="trip-search" aria-label="搜索行程" placeholder="搜索目的地、城市或备注">
+        </div>
+        <div id="itinerary"></div>
+        <footer><a href="../uk-ilr-countdown/" target="_blank" rel="noopener">管理英国签证页的行程 ↗</a></footer>
+      </section>
+      <section id="calendar-page" hidden>
+        <div id="cal-layout">
+          <div class="cal-main">
+            <div id="calendar"></div>
+            <div id="legend-bar">
+              <span class="key journey">行程</span>
+              <label class="key cn"><input type="checkbox" id="cn-days" checked>中国假期</label>
+              <span class="key work">补班</span>
+              <label class="key uk"><input type="checkbox" id="uk-days" checked>英国假期</label>
+              <select id="uk-region" aria-label="英国假期地区">
+                <option value="england-and-wales">英格兰和威尔士</option>
+                <option value="scotland">苏格兰</option>
+                <option value="northern-ireland">北爱尔兰</option>
+              </select>
+            </div>
+          </div>
+          <aside id="agenda"></aside>
+        </div>
+        <footer id="holiday-source"></footer>
+      </section>
+    </div>
   </main>
+  <dialog id="trip-editor" aria-labelledby="trip-title">
+    <form id="trip-form">
+      <div class="directory-title"><h2 id="trip-title">添加行程</h2><button type="button" id="close-trip" aria-label="关闭">×</button></div>
+      <label>国家或地区<input required id="destination" maxlength="120" list="destinations" autocomplete="off" placeholder="选择或输入目的地"></label>
+      <datalist id="destinations"></datalist>
+      <label>城市 <small>选填</small><input id="cities" maxlength="500" placeholder="多个城市用逗号分开"></label>
+      <label class="precision"><input type="checkbox" id="month-only">只记月份，具体日期待定</label>
+      <div class="when">
+        <label>出发<input id="depart" type="date" required></label>
+        <label>返回<input id="return" type="date" required></label>
+      </div>
+      <label>备注 <small>选填</small><textarea id="trip-note" rows="3" maxlength="2000" placeholder="航班、住宿或想做的事"></textarea></label>
+      <p class="subtle">保存在「我的足迹」，不影响英国永居天数。</p>
+      <p role="alert" id="travel-error" hidden></p>
+      <div class="actions">
+        <button type="button" id="delete-trip">删除行程</button>
+        <button class="primary" id="save-trip" type="submit">保存行程</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor" aria-labelledby="place-title">
     <div class="directory-title"><h2 id="place-title"></h2><button id="close" aria-label="关闭">×</button></div>
     <p id="place-info"></p>
@@ -102,6 +177,8 @@
       <div id="entry-rules"></div>
     </details>
     <p id="entry-unknown" hidden>是否需要办签证，尚未核实。</p>
+    <div id="related-trips"></div>
+    <button id="plan-here">＋ 计划去这里</button>
     <div id="choices">
       <button data-status="wish">想去</button>
       <button data-status="visited">去过</button>

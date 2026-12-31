@@ -56,6 +56,7 @@ function gate(message, action) {
 function clearAccount() {
   clearHighlight();
   generation++;
+  travel.clear();
   userId = null;
   footprints.clear();
   $('only-wish').checked = false;
@@ -88,7 +89,7 @@ async function connect(session) {
   clearAccount();
   const request = generation;
   if (!session) {
-    gate('登录后，在手机和电脑上查看你的私人旅行地图。', 'login');
+    gate('登录后，在手机和电脑上查看你的旅行地图、行程和日历。', 'login');
     return;
   }
   gate('正在加载你的足迹…');
@@ -134,12 +135,14 @@ async function connect(session) {
     $('expand').setAttribute('aria-label', '全屏地图');
     render();
     resetMap();
+    travel.start();
   } catch {
     if (request === generation) gate('暂时无法读取足迹，请检查网络后重试。', 'retry');
   }
 }
 
 $('login').onclick = async () => {
+  travel.rememberPage();
   gate('正在打开 Google 登录…');
   const { error } = await cloud.auth.signInWithOAuth({
     provider: 'google',
@@ -604,6 +607,7 @@ function openEditor(place) {
   if (existing?.visits?.length) existing.visits.forEach(addVisit);
   else addVisit();
   choose(existing?.status ?? 'wish');
+  travel.showRelated(place);
   editor.showModal();
 }
 for (const button of choices) button.onclick = () => choose(button.dataset.status);
@@ -635,6 +639,7 @@ async function save(status) {
     if (status) footprints.set(code, result.data);
     else footprints.delete(code);
     editor.close();
+    travel.refresh();
     if (!adding) resetSearch();
     render();
     notify(status ? name + ' · 已标记为' + labels[status] : '已移除 ' + name + ' 的标记');
