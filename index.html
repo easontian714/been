@@ -10,11 +10,12 @@
   <link rel="stylesheet" href="style.css?v=19">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=11"></script>
-  <link rel="stylesheet" href="travel.css?v=18">
+  <link rel="stylesheet" href="travel.css?v=21">
   <script defer src="holidays.js?v=13"></script>
   <script defer src="stats.js?v=18"></script>
-  <script defer src="travel.js?v=20"></script>
-  <script defer src="app.js?v=20"></script>
+  <script defer src="sharing.js?v=21"></script>
+  <script defer src="travel.js?v=21"></script>
+  <script defer src="app.js?v=21"></script>
 </head>
 <body>
   <main id="gate">
@@ -26,15 +27,20 @@
   </main>
   <main id="atlas" hidden>
     <header>
-      <h1><img src="favicon.svg" alt="" width="38" height="38">我的足迹</h1>
+      <h1><img src="favicon.svg" alt="" width="38" height="38"><span id="view-title">我的足迹</span></h1>
       <nav id="sections" aria-label="主要页面">
         <button data-page="map" aria-current="page">地图</button>
         <button data-page="trips">旅行记录</button>
         <button data-page="calendar">日历</button>
         <button data-page="stats">统计</button>
       </nav>
-      <div class="account"><span id="email"></span><button id="logout">退出</button></div>
+      <div class="account"><span id="email"></span><button id="manage-shares">共享</button><button id="logout">退出</button></div>
     </header>
+    <div id="share-bar" hidden>
+      <label for="share-switch">查看足迹</label>
+      <select id="share-switch"></select>
+      <span id="shared-status" hidden>只读</span>
+    </div>
     <div id="map-page">
     <section class="overview">
       <div class="summary" aria-live="polite">
@@ -154,6 +160,22 @@
       </section>
     </div>
   </main>
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <div class="directory-title"><h2 id="share-title">共享我的足迹</h2><button id="share-close" aria-label="关闭">×</button></div>
+    <p class="subtle">对方用指定的 Google 账号登录，可只读查看地图、旅行记录、日历和统计，含未来行程及备注。</p>
+    <h3>已授权的账号</h3>
+    <div id="share-people"></div>
+    <form id="share-form">
+      <label>你的显示名<input id="share-name" placeholder="对方看到的名字" maxlength="36" required></label>
+      <label>对方的 Google 邮箱<input type="email" id="share-address" maxlength="254" autocomplete="off" placeholder="name@gmail.com" required></label>
+      <button type="submit" id="share-grant" class="primary">授权查看</button>
+    </form>
+    <p id="share-message" role="status"></p>
+  </dialog>
+  <dialog id="trip-detail" aria-labelledby="detail-name">
+    <div class="directory-title"><h2 id="detail-name"></h2><button id="close-detail" aria-label="关闭">×</button></div>
+    <div id="detail-content"></div>
+  </dialog>
   <dialog id="trip-editor" aria-labelledby="trip-title">
     <form id="trip-form">
       <div class="directory-title"><h2 id="trip-title">添加行程</h2><button type="button" id="close-trip" aria-label="关闭">×</button></div>

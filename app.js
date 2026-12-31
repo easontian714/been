@@ -57,6 +57,7 @@ function clearAccount() {
   clearHighlight();
   generation++;
   travel.clear();
+  sharing.reset();
   userId = null;
   footprints.clear();
   $('only-wish').checked = false;
@@ -85,6 +86,17 @@ function clearAccount() {
   view = 'visited';
 }
 
+function loadFootprints(rows) {
+  footprints.clear();
+  for (const row of rows) {
+    if (row.status === 'lived') row.status = 'visited';
+    if (byCode.has(row.code)) footprints.set(row.code, row);
+  }
+  // Keep a legacy north-only record accessible under the single Cyprus pin.
+  const north = rows.find(row => row.code === 'XN');
+  if (north && !footprints.has('CY')) footprints.set('CY', north);
+}
+
 async function connect(session) {
   clearAccount();
   const request = generation;
@@ -100,8 +112,10 @@ async function connect(session) {
       gate('请重新使用 Google 登录。', 'login');
       return;
     }
+    const snapshot=await sharing.load(request);
+    if (request!==generation) return;
     const [result, data] = await Promise.all([
-      cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
+      snapshot ? {data:snapshot.footprints} : cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
       fetch('world.json?v=11').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
@@ -124,13 +138,7 @@ async function connect(session) {
     }
     loadEntryRules();
     byCode = new Map(places.map(place => [place.code, place]));
-    for (const row of result.data) {
-      if (row.status === 'lived') row.status = 'visited';
-      if (byCode.has(row.code)) footprints.set(row.code, row);
-    }
-    // Keep a legacy north-only record accessible under the single Cyprus pin.
-    const north = result.data.find(row => row.code === 'XN');
-    if (north && !footprints.has('CY')) footprints.set('CY', north);
+    loadFootprints(result.data);
     drawMap(data);
     fillOrigins();
     $('gate').hidden = true;
@@ -140,13 +148,14 @@ async function connect(session) {
     $('expand').setAttribute('aria-label', '全屏地图');
     render();
     resetMap();
-    travel.start();
+    travel.start(snapshot);
   } catch {
     if (request === generation) gate('暂时无法读取足迹，请检查网络后重试。', 'retry');
   }
 }
 
 $('login').onclick = async () => {
+  sharing.remember();
   travel.rememberPage();
   gate('正在打开 Google 登录…');
   const { error } = await cloud.auth.signInWithOAuth({
@@ -168,6 +177,7 @@ cloud.auth.onAuthStateChange((event, session) => {
   if (event === 'TOKEN_REFRESHED' && userId === session?.user.id) return;
   if (event === 'SIGNED_IN' && userId === session?.user.id) return;
   if (event === 'SIGNED_OUT') {
+    try { sessionStorage.removeItem('been-share'); } catch {}
     connect(null);
     return;
   }
@@ -324,7 +334,7 @@ function render() {
   $('list-title').textContent = exploring ? (wishesOnly ? '想去的地方' : '没去过的地方')
     : region === '南极洲' ? '南极洲及周边岛屿' : region || (adding ? '选择地点' : '去过的地方');
   $('add').textContent = adding ? '完成' : '＋ 标记地点';
-  $('add').hidden = exploring || !!region;
+  $('add').hidden = sharing.readOnly || exploring || !!region;
   document.documentElement.style.setProperty('--accent', colors[wishesOnly ? 'wish' : view]);
   for (const button of viewButtons) button.setAttribute('aria-pressed', button.dataset.view === view);
   $('regions').replaceChildren();
@@ -452,7 +462,7 @@ function renderList() {
     } else if (exploring) {
       info.textContent = (status === 'wish' ? '想去 · ' : '') + distanceTo(place).toLocaleString() + ' km';
     } else if (adding || query || status !== view) {
-      info.textContent = labels[status] || '＋';
+      info.textContent = labels[status] || (sharing.readOnly ? '没去过' : '＋');
     } else {
       info.textContent = '›';
     }
@@ -616,6 +626,12 @@ function openEditor(place) {
   $('remove').hidden = !existing;
   $('error').hidden = true;
   visitRows.replaceChildren();
+  if (sharing.readOnly) {
+    $('place-info').textContent+=' · '+(labels[existing?.status] || '没去过');
+    travel.showRelated(place);
+    editor.showModal();
+    return;
+  }
   const dates=travel.mapVisits(place.code,existing?.visits || []);
   if (dates.length) dates.forEach(addVisit);
   else addVisit();
@@ -630,7 +646,7 @@ $('save').onclick = () => save(pendingStatus);
 $('remove').onclick = () => save(null);
 
 async function save(status) {
-  if (saving || !selected || !userId) return;
+  if (sharing.readOnly || saving || !selected || !userId) return;
   const request = generation;
   const code = selected.code;
   const name = selected.name;

@@ -174,7 +174,7 @@ const travel = (() => {
     id('email').removeAttribute('title');
   }
   async function load() {
-    if (!userId || busy) return;
+    if (sharing.readOnly || !userId || busy) return;
     const request = ++loadId;
     const message = id('travel-message');
     if (!hasLoaded) {
@@ -225,12 +225,21 @@ const travel = (() => {
     openPage(target);
   }
   window.addEventListener('hashchange',()=>{ if (userId) followRoute(); });
-  function start() {
+  function showSnapshot(data) {
+    plans=data.plans;
+    imported=data.imported;
+    priorPlaces=data.prior;
+    hasLoaded=true;
+    readError=false;
+    refresh();
+  }
+  function start(snapshot) {
     for (const p of [...places].sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'))) {
       id('destinations').append(new Option(p.en,p.name));
     }
     followRoute();
-    load();
+    if (snapshot) showSnapshot(snapshot);
+    else load();
   }
   function openPage(next) {
     page = next;
@@ -254,8 +263,8 @@ const travel = (() => {
   function showRelated(place) {
     const box = id('related-trips');
     box.replaceChildren();
-    for (const t of trips.filter(t => t.code===place.code && t.source!=='map')) {
-      box.append(button(range(t,true)+' · 编辑','',() => {
+    for (const t of trips.filter(t => t.code===place.code && (sharing.readOnly || t.source!=='map'))) {
+      box.append(button(range(t,true)+(sharing.readOnly ? ' · 详情' : ' · 编辑'),'',() => {
         editor.close();
         if (document.body.classList.contains('expanded')) id('expand').click();
         edit(t);
@@ -409,6 +418,11 @@ const travel = (() => {
     if (!t.rough && !t.single) meta.append(' · '+days(t.start,t.end)+' 天');
     info.append(heading,meta);
     if (!compact && t.note) info.append(el('p','trip-note',t.note));
+    if (sharing.readOnly) {
+      row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)));
+      if (compact && t.note) info.append(el('p','trip-note',t.note));
+      return row;
+    }
     const actions = el('div','trip-buttons');
     actions.append(button('编辑','',()=>edit(t)));
     row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)),actions);
@@ -416,7 +430,8 @@ const travel = (() => {
   }
   function empty(box, date) {
     if (readError || !hasLoaded) return;
-    box.append(el('p','subtle','还没有安排旅行。'),button('＋ 添加行程','text-action',()=>edit(null,date)));
+    box.append(el('p','subtle','还没有安排旅行。'));
+    if (!sharing.readOnly) box.append(button('＋ 添加行程','text-action',()=>edit(null,date)));
   }
   function renderList() {
     const box = id('itinerary');
@@ -484,7 +499,8 @@ const travel = (() => {
       const names = shown.filter(t=>overlap(t,d,d)).map(eventName);
       const label = [year(d)+day(d),...names].join('，');
       const cell = button('','date-cell',()=>edit(null,d),label);
-      cell.ariaLabel=label+'，添加行程';
+      if (sharing.readOnly) cell.disabled=true;
+      else cell.ariaLabel=label+'，添加行程';
       cell.style.gridColumn = i+1;
       cell.classList.toggle('weekend',i>=5);
       cell.classList.toggle('outside',scale==='month' && ym(d)!==ym(cursor));
@@ -626,7 +642,16 @@ const travel = (() => {
     }
     id('return').min=id('depart').value;
   }
+  id('close-detail').onclick=()=>id('trip-detail').close();
   function edit(t, date, country='') {
+    if (sharing.readOnly) {
+      if (!t) return;
+      id('detail-name').textContent=title(t);
+      id('detail-content').replaceChildren(el('p','trip-meta',range(t,true)+' · '+status(t)));
+      if (t.note) id('detail-content').append(el('p','trip-note',t.note));
+      id('trip-detail').showModal();
+      return;
+    }
     form.reset();
     editing=t;
     id('trip-title').textContent=t?'编辑行程':'添加行程';
@@ -669,7 +694,7 @@ const travel = (() => {
     id('travel-error').hidden=false;
   }
   async function persist(remove) {
-    if (busy || !userId) return;
+    if (sharing.readOnly || busy || !userId) return;
     const country=id('destination').value.trim();
     const rough=id('month-only').checked;
     const start=id('depart').value;
@@ -730,5 +755,5 @@ const travel = (() => {
     const prompt=editing.hasOriginal ? '放弃在 Been 的修改，恢复原记录？' : '删除「'+title(editing)+'」的这次行程？';
     if (confirm(prompt)) persist(true);
   };
-  return {start,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals,isHome};
+  return {start,showSnapshot,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals,isHome};
 })();
