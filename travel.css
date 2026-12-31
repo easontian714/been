@@ -295,3 +295,26 @@ label.key::before { display:none; }
   .read-only #atlas .account { max-width:calc(94vw - 226px); }
   #view-title { font-size:clamp(16px,4.8vw,21px); }
 }
+
+/* Public, temporary sample workspace */
+#gate { gap:14px; }
+#gate p { margin-bottom:10px; }
+#gate #login, #open-demo { width:min(290px,100%); min-height:50px; border-radius:12px; }
+#open-demo, #leave-demo, #copy-demo {
+  display:inline-flex; align-items:center; justify-content:center; gap:10px; text-decoration:none;
+  color:#144e48; font-weight:600; padding:10px 14px; border-radius:9px;
+  background:var(--paper); border:1px solid #c5d6ce; white-space:nowrap;
+}
+#open-demo span { color:var(--muted); font-size:13px; font-weight:400; }
+#open-demo:hover, #leave-demo:hover, #copy-demo:hover { background:#f4faf6; border-color:#71968d; }
+#leave-demo { justify-self:end; font-size:14px; }
+#demo-note, #demo-link { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:14px; line-height:1.55; }
+#demo-note { margin-top:16px; padding:6px 14px; border-radius:10px; background:#e4eee8; color:#365f57; }
+#reset-demo { color:#14594f; padding:8px 0; white-space:nowrap; }
+#reset-demo:hover { text-decoration:underline; }
+#demo-link { border-top:1px solid var(--line); padding-top:16px; margin-top:20px; flex-wrap:wrap; }
+#demo-link p { margin-top:3px; font-size:13px; }
+@media(max-width:620px) {
+  #demo-note { margin-top:12px; padding:8px 12px; font-size:13px; }
+  #leave-demo { font-size:13px; padding:9px 12px; }
+}

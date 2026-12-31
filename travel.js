@@ -226,10 +226,12 @@ const travel = (() => {
   }
   function followRoute() {
     let hash = location.hash;
-    try {
-      if (!hash) hash = sessionStorage.getItem('been-return') || '';
-      sessionStorage.removeItem('been-return');
-    } catch {}
+    if (!demoMode) {
+      try {
+        if (!hash) hash = sessionStorage.getItem('been-return') || '';
+        sessionStorage.removeItem('been-return');
+      } catch {}
+    }
     if (!routePattern.test(hash)) return openPage('map');
     const [target,period] = hash.slice(1).split('/');
     if (period) {
@@ -238,7 +240,7 @@ const travel = (() => {
     }
     openPage(target);
   }
-  window.addEventListener('hashchange',()=>{ if (userId) followRoute(); });
+  window.addEventListener('hashchange',()=>{ if (userId || demoMode) followRoute(); });
   function showSnapshot(data) {
     // An earlier refresh of the personal view must never overwrite a shared view.
     loadId++;
@@ -330,6 +332,7 @@ const travel = (() => {
     const selected=picker.value;
     picker.replaceChildren(...[...years].sort().reverse().map(y=>new Option(y+'年',y)),new Option('全部年份','all'));
     if (selected==='all' || years.has(selected)) picker.value=selected;
+    else if (demoMode && !selected) picker.value='all';
     const period=picker.value==='all' ? '' : picker.value;
     const stats=tripStats.summarize(groups,now,period,priorPlaces.map(p=>p.code));
     const {count,ranked,fresh,months,partial}=stats;
@@ -713,8 +716,9 @@ const travel = (() => {
     id('travel-error').textContent=message;
     id('travel-error').hidden=false;
   }
+  let demoSequence=0;
   async function persist(remove) {
-    if (sharing.readOnly || busy || !userId) return;
+    if (sharing.readOnly || busy || (!userId && !demoMode)) return;
     const country=id('destination').value.trim();
     const rough=id('month-only').checked;
     const start=id('depart').value;
@@ -739,12 +743,17 @@ const travel = (() => {
     loadId++;
     setBusy(true);
     try {
-      const table=cloud.from('been_trips');
-      const query=own ?
-        (remove?table.delete():table.update({...data,revision:current.revision+1}))
-          .eq('user_id',userId).eq('id',current.id).eq('revision',current.revision)
-        : table.insert(data);
-      const result=await query.select(fields).single();
+      let result;
+      if (demoMode) {
+        result={data:{...data,id:own ? current.id : 'draft-'+(++demoSequence)}};
+      } else {
+        const table=cloud.from('been_trips');
+        const query=own ?
+          (remove?table.delete():table.update({...data,revision:current.revision+1}))
+            .eq('user_id',userId).eq('id',current.id).eq('revision',current.revision)
+          : table.insert(data);
+        result=await query.select(fields).single();
+      }
       if (request!==generation) return;
       if (result.error || !result.data) throw result.error;
       plans=plans.filter(t=>t.id!==result.data.id);

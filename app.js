@@ -1,5 +1,7 @@
 const $ = id => document.getElementById(id);
-const cloud = supabase.createClient(
+// Public demos never initialize Auth, even when a real session is stored in this browser.
+const demoMode = new URLSearchParams(location.search).get('demo') === '1';
+const cloud = demoMode ? null : supabase.createClient(
   'https://eehroaunwvltcchrwocr.supabase.co',
   'sb_publishable_vdYBIgEmwnEhOU9zR2jmUg_ZlcbFRBf'
 );
@@ -50,6 +52,7 @@ function gate(message, action) {
   $('gate').hidden = false;
   $('gate-message').textContent = message;
   $('login').hidden = action !== 'login';
+  $('open-demo').hidden = action !== 'login';
   $('retry').hidden = action !== 'retry';
 }
 
@@ -100,32 +103,55 @@ function loadFootprints(rows) {
 async function connect(session) {
   clearAccount();
   const request = generation;
-  if (!session) {
-    gate('登录后，在手机和电脑上查看你的旅行地图、行程和日历。', 'login');
+  if (!demoMode && !session) {
+    gate('在地图上点亮足迹，用日历规划下一站。', 'login');
     return;
   }
-  gate('正在加载你的足迹…');
+  gate(demoMode ? '正在加载示例足迹…' : '正在加载你的足迹…');
   try {
-    const { data: { user }, error } = await cloud.auth.getUser();
-    if (request !== generation) return;
-    if (error || !user || user.id !== session.user.id || user.app_metadata.provider !== 'google') {
-      gate('请重新使用 Google 登录。', 'login');
-      return;
+    let snapshot,user;
+    if (!demoMode) {
+      const auth=await cloud.auth.getUser();
+      if (request !== generation) return;
+      user=auth.data.user;
+      if (auth.error || !user || user.id !== session.user.id || user.app_metadata.provider !== 'google') {
+        gate('请重新使用 Google 登录。', 'login');
+        return;
+      }
+      snapshot=await sharing.load(request);
+      if (request!==generation) return;
     }
-    const snapshot=await sharing.load(request);
-    if (request!==generation) return;
-    const [result, data] = await Promise.all([
-      snapshot ? {data:snapshot.footprints} : cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id),
+    const [result, data, demo] = await Promise.all([
+      user && !snapshot ? cloud.from('ilr_footprints').select('code,status,visits').eq('user_id', user.id) : null,
       fetch('world.json?v=11').then(response => {
         if (!response.ok) throw new Error('Map unavailable');
         return response.json();
-      })
+      }),
+      demoMode ? import('./demo.js?v=23') : null
     ]);
     if (request !== generation) return;
-    if (result.error) throw result.error;
-    userId = user.id;
-    $('email').textContent = user.email;
-    $('email').title = user.email;
+    if (result?.error) throw result.error;
+    if (demoMode) {
+      snapshot=demo.sampleTrips(data.places);
+      $('reset-demo').onclick=()=>{
+        const fresh=demo.sampleTrips(places);
+        resetSearch();
+        selected=null;
+        visitRows.replaceChildren();
+        $('trip-search').value='';
+        loadFootprints(fresh.footprints);
+        travel.showSnapshot(fresh);
+        notify('已恢复示例数据');
+      };
+      document.title=$('view-title').textContent='示例足迹';
+      $('personal-account').hidden=true;
+      $('demo-note').hidden=$('leave-demo').hidden=false;
+      $('trip-hint').textContent='示例中的修改仅在本页生效，刷新后还原。';
+    } else {
+      userId = user.id;
+      $('email').textContent = user.email;
+      $('email').title = user.email;
+    }
     const sahara = data.places.find(p => p.code === 'EH');
     if (sahara && sahara.name !== '西撒哈拉') {
       sahara.aliases = [...(sahara.aliases || []), sahara.name];
@@ -138,7 +164,7 @@ async function connect(session) {
     }
     loadEntryRules();
     byCode = new Map(places.map(place => [place.code, place]));
-    loadFootprints(result.data);
+    loadFootprints(snapshot ? snapshot.footprints : result.data);
     drawMap(data);
     fillOrigins();
     $('gate').hidden = true;
@@ -173,7 +199,19 @@ $('logout').onclick = async () => {
     notify('退出失败，请稍后重试');
   }
 };
-cloud.auth.onAuthStateChange((event, session) => {
+$('copy-demo').onclick = async () => {
+  const url=$('open-demo').href;
+  try {
+    await navigator.clipboard.writeText(url);
+    $('share-message').textContent='已复制示例链接，访客只能看到示例数据。';
+  } catch { $('share-message').textContent=url; }
+};
+if (demoMode) {
+  // Keep shared identifiers and login tokens out of copied demo links.
+  const hash=/^#(map|trips|stats|calendar(\/\d{4}-\d{2})?)$/.test(location.hash) ? location.hash : '';
+  history.replaceState(null,'',location.pathname+'?demo=1'+hash);
+  setTimeout(() => connect(null), 0);
+} else cloud.auth.onAuthStateChange((event, session) => {
   if (event === 'TOKEN_REFRESHED' && userId === session?.user.id) return;
   if (event === 'SIGNED_IN' && userId === session?.user.id) return;
   if (event === 'SIGNED_OUT') {
@@ -646,7 +684,7 @@ $('save').onclick = () => save(pendingStatus);
 $('remove').onclick = () => save(null);
 
 async function save(status) {
-  if (sharing.readOnly || saving || !selected || !userId) return;
+  if (sharing.readOnly || saving || !selected || (!userId && !demoMode)) return;
   const request = generation;
   const code = selected.code;
   const name = selected.name;
@@ -660,7 +698,7 @@ async function save(status) {
   controls.forEach(control => { control.disabled = true; });
   $('error').hidden = true;
   try {
-    const result = status
+    const result = demoMode ? {data:record} : status
       ? await cloud.from('ilr_footprints').upsert(record, { onConflict: 'user_id,code' }).select('code,status,visits').single()
       : await cloud.from('ilr_footprints').delete().eq('user_id', userId).eq('code', storageCode);
     if (generation !== request) return;

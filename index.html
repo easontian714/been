@@ -10,12 +10,12 @@
   <link rel="stylesheet" href="style.css?v=19">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=11"></script>
-  <link rel="stylesheet" href="travel.css?v=22">
+  <link rel="stylesheet" href="travel.css?v=23">
   <script defer src="holidays.js?v=13"></script>
   <script defer src="stats.js?v=18"></script>
   <script defer src="sharing.js?v=22"></script>
-  <script defer src="travel.js?v=22"></script>
-  <script defer src="app.js?v=21"></script>
+  <script defer src="travel.js?v=23"></script>
+  <script defer src="app.js?v=23"></script>
 </head>
 <body>
   <main id="gate">
@@ -23,6 +23,7 @@
     <h1>我的足迹</h1>
     <p id="gate-message" role="status">正在确认登录状态…</p>
     <button id="login" class="primary" hidden>使用 Google 登录</button>
+    <a id="open-demo" href="?demo=1" hidden>查看示例足迹<span>无需登录</span></a>
     <button id="retry" hidden>重新加载</button>
   </main>
   <main id="atlas" hidden>
@@ -44,8 +45,13 @@
         <button data-page="calendar">日历</button>
         <button data-page="stats">统计</button>
       </nav>
-      <div class="account"><span id="email"></span><button id="manage-shares">共享</button><button id="logout">退出</button></div>
+      <div class="account" id="personal-account"><span id="email"></span><button id="manage-shares">共享</button><button id="logout">退出</button></div>
+      <a id="leave-demo" href="./" hidden>退出示例</a>
     </header>
+    <aside id="demo-note" hidden>
+      <span>数据为虚构示例，可自由修改，刷新后还原。</span>
+      <button id="reset-demo">重置示例</button>
+    </aside>
     <div id="map-page">
     <section class="overview">
       <div class="summary" aria-live="polite">
@@ -175,6 +181,10 @@
       <label>对方的 Google 邮箱<input type="email" id="share-address" maxlength="254" autocomplete="off" placeholder="name@gmail.com" required></label>
       <button type="submit" id="share-grant" class="primary">授权查看</button>
     </form>
+    <div id="demo-link">
+      <div><strong>公开示例</strong><p class="subtle">无需登录，只展示虚构行程。</p></div>
+      <button type="button" id="copy-demo">复制示例链接</button>
+    </div>
     <p id="share-message" role="status"></p>
   </dialog>
   <dialog id="trip-detail" aria-labelledby="detail-name">
@@ -193,7 +203,7 @@
         <label>返回<input id="return" type="date" required></label>
       </div>
       <label>备注 <small>选填</small><textarea id="trip-note" rows="3" maxlength="2000" placeholder="航班、住宿或想做的事"></textarea></label>
-      <p class="subtle">修改只保存在 Been，不影响英国永居记录。</p>
+      <p class="subtle" id="trip-hint">修改只保存在 Been，不影响英国永居记录。</p>
       <p role="alert" id="travel-error" hidden></p>
       <div class="actions">
         <button type="button" id="delete-trip">删除行程</button>
