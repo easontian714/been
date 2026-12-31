@@ -24,7 +24,7 @@ const travel = (() => {
   const overlap = (t,a,b) => t.start <= b && t.end >= a;
   const weekday = ['一','二','三','四','五','六','日'];
   let page, cursor, scale, filter, plans, imported, trips, editing, busy, loadId = 0;
-  let hasLoaded, readError;
+  let hasLoaded, readError, statsMonth;
   function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -85,7 +85,11 @@ const travel = (() => {
         if (!v.start && !v.end) continue;
         const t = normalize({...v, country:byCode.get(code).name},'map');
         t.single = !v.start ? ' 返回' : !v.end ? ' 出发' : '';
-        if (!linked.has([code,t.start,t.end,t.rough].join('|'))) trips.push(t);
+        const key=[code,t.start,t.end,t.rough].join('|');
+        if (!linked.has(key)) {
+          trips.push(t);
+          linked.add(key);
+        }
       }
     }
     trips.sort((a,b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
@@ -94,6 +98,7 @@ const travel = (() => {
   function clear() {
     loadId++;
     page = 'map';
+    statsMonth = null;
     scale = 'month';
     cursor = today();
     filter = 'all';
@@ -109,7 +114,7 @@ const travel = (() => {
     id('trip-search').value = '';
     id('planner').hidden = true;
     id('map-page').hidden = false;
-    for (const name of ['itinerary','related-trips','calendar','agenda','travel-message','period','destinations']) id(name).replaceChildren();
+    for (const name of ['itinerary','related-trips','calendar','agenda','travel-message','period','destinations','stats-year','stats-content']) id(name).replaceChildren();
     id('travel-message').hidden = true;
     id('email').removeAttribute('title');
   }
@@ -140,7 +145,7 @@ const travel = (() => {
     refresh();
     if (editor.open && selected) showRelated(selected);
   }
-  const routePattern = /^#(map|trips|calendar(?:\/[1-9]\d{3}-(?:0[1-9]|1[0-2]))?)$/;
+  const routePattern = /^#(map|trips|stats|calendar(?:\/[1-9]\d{3}-(?:0[1-9]|1[0-2]))?)$/;
   function rememberPage() {
     // OAuth replaces the fragment. Retain only a validated tab/month, never credentials.
     try {
@@ -215,12 +220,133 @@ const travel = (() => {
     if (page==='map') return;
     const list = page==='trips';
     id('trips-page').hidden = !list;
-    id('calendar-page').hidden = list;
+    id('calendar-page').hidden = page!=='calendar';
+    id('stats-page').hidden = page!=='stats';
+    document.querySelector('.travel-tools').hidden = page==='stats';
+    if (page==='stats') return renderStats();
     id('period-controls').hidden = id('scale-picker').hidden = list;
     id('new-trip').disabled = !hasLoaded;
     if (list) renderList();
     else renderCalendar();
   }
+  function renderStats() {
+    const box=id('stats-content');
+    const picker=id('stats-year');
+    box.replaceChildren();
+    picker.disabled=!hasLoaded || readError;
+    if (picker.disabled) return;
+    const now=today();
+    const groups=tripStats.history(trips,now);
+    const years=new Set([now.slice(0,4)]);
+    for (const g of groups) {
+      for (let y=+g.start.slice(0,4);y<=Math.min(+g.end.slice(0,4),+now.slice(0,4));y++) years.add(String(y));
+    }
+    const selected=picker.value;
+    picker.replaceChildren(...[...years].sort().reverse().map(y=>new Option(y+'年',y)),new Option('全部年份','all'));
+    if (selected==='all' || years.has(selected)) picker.value=selected;
+    const period=picker.value==='all' ? '' : picker.value;
+    const stats=tripStats.summarize(groups,now,period);
+    const {count,ranked,fresh,months,partial}=stats;
+    if (!ranked.length) {
+      box.append(el('p','stats-empty','还没有已出发的行程。'));
+      return;
+    }
+    const totals=el('dl','stats-totals');
+    function metric(name,value,unit) {
+      const item=el('div');
+      const number=el('dd','',value);
+      number.append(el('span','',unit));
+      item.append(el('dt','',name),number);
+      totals.append(item);
+    }
+    metric('出发次数',count,'趟');
+    metric('旅行天数',stats.days || (partial?'—':0),'天');
+    metric('国家和地区',ranked.length,'个');
+    if (period) metric('首次记录的目的地',fresh,'个');
+
+    const layout=el('div','stats-layout');
+    const chart=el('section','stats-panel');
+    const peak=Math.max(...months.map(m=>m.length));
+    const leaders=months.flatMap((m,i)=>m.length===peak ? [i+1] : []);
+    chart.append(el('h3','','每月出发次数'));
+    const summary=!peak ? '本年只有上年延续的行程' : leaders.length>4 ?
+      leaders.length+' 个月并列最多，每月 '+peak+' 趟' :
+      leaders.join('、')+' 月出发最多，'+(leaders.length>1?'各 ':'')+peak+' 趟';
+    chart.append(el('p','stats-caption',summary));
+    const bars=el('div','stats-bars');
+    const detail=el('div','stats-detail');
+    detail.setAttribute('aria-live','polite');
+    function choose(i) {
+      statsMonth={period,i};
+      [...bars.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+      detail.replaceChildren(el('h4','',(i+1)+' 月出发 · '+months[i].length+' 趟'));
+      for (const g of [...months[i]].reverse()) {
+        const row=el('div','stats-departure');
+        const names=[...new Set(g.entries.map(t=>byCode.get(t.code)?.name || t.country))];
+        const trip=g.partial ? g.entries[0] : g;
+        const dates=!g.partial && g.end>now ? (period?'':year(g.start))+day(g.start)+' 至今' : range(trip,!period);
+        row.append(el('span','',dates),el('strong','',names.join(' · ')));
+        detail.append(row);
+      }
+    }
+    if (peak) {
+      months.forEach((m,i)=>{
+        const b=button('','',()=>choose(i), (i+1)+'月出发 '+m.length+' 趟');
+        b.disabled=!m.length;
+        const column=el('span','stats-column');
+        column.style.height=m.length ? (m.length/peak*100)+'%' : '2px';
+        if (m.length) column.append(el('strong','',m.length));
+        const track=el('span','stats-track');
+        track.append(column);
+        b.append(track,el('span','',i+1));
+        bars.append(b);
+      });
+      chart.append(bars,detail);
+      choose(statsMonth?.period===period && months[statsMonth.i].length ? statsMonth.i : leaders.at(-1)-1);
+    }
+
+    if (period) {
+      const jan=period+'-01-01';
+      for (const g of groups.filter(g=>g.start<jan && g.end>=jan && !g.partial)) {
+        const end=g.end>now ? now : g.end;
+        const names=new Set(g.entries.filter(t=>t.end>=jan).map(t=>byCode.get(t.code)?.name || t.country));
+        chart.append(el('p','stats-carry',[...names].join(' · ')+'这趟从上年延续到'+
+          (g.end>now?'今天':day(end))+'，本年计入 '+days(jan,end)+' 天。'));
+      }
+    }
+
+    const places=el('section','stats-panel');
+    places.append(el('h3','','目的地排行'));
+    const max=ranked[0].count;
+    const top=ranked.filter(p=>p.count===max);
+    const most=top.length===ranked.length && ranked.length>1 ? '每个目的地都去了 '+max+' 趟' :
+      (top.length>3 ? top.length+' 个目的地并列第一' : top.map(p=>byCode.get(p.code)?.name || p.name).join('、')+'最多')+
+      '，'+(top.length>1?'各 ':'')+max+' 趟';
+    places.append(el('p','stats-caption',most));
+    const list=el('ol','stats-ranks');
+    for (const p of ranked) {
+      const row=el('li');
+      const label=el('span','stats-place',byCode.get(p.code)?.name || p.name);
+      if (p.code) label.prepend(el('span','country-flag',flag(p.code)));
+      if (period && p.fresh) label.append(el('small','','首次记录'));
+      const track=el('span','stats-meter');
+      const fill=el('span');
+      fill.style.width=p.count/max*100+'%';
+      track.append(fill);
+      row.append(label,track,el('strong','',p.count+' 趟'));
+      list.append(row);
+    }
+    places.append(list);
+    layout.append(chart,places);
+    box.append(totals,layout);
+    if (partial) box.append(el('p','stats-caption',partial+' 趟行程日期不完整，未计入天数。'));
+    const rules=el('details','stats-rules');
+    rules.append(el('summary','','怎么算的？'),el('p','',
+      '只统计已出发的旅行记录。日期重叠算一趟，每个目的地各记一次。跨年按出发年份计次，天数按所在年份分开算，含首尾两天，最多算到今天。首次记录以最早一条有日期的行程为准。'));
+    box.append(rules);
+  }
+  id('stats-year').onchange=renderStats;
+
   function tripRow(t, compact = false) {
     const row = el('article','trip-item'+(compact?' compact':''));
     if (t.source==='ilr') row.dataset.ilr=t.id;
@@ -255,7 +381,7 @@ const travel = (() => {
     for (const b of document.querySelectorAll('[data-filter]')) {
       b.setAttribute('aria-pressed',b.dataset.filter===filter);
       const [label,count] = {all:['全部',result.length],next:['近期计划',future.length],past:['已结束',past.length]}[b.dataset.filter];
-      b.textContent = label+' '+count;
+      b.textContent = label+' '+count+' 条';
     }
     if (filter!=='past') for (const t of future) box.append(tripRow(t));
     if (filter!=='next') for (const t of past) box.append(tripRow(t));
@@ -352,7 +478,7 @@ const travel = (() => {
   function miniMonth(start, events, periodTrips) {
     const end = last(start);
     const label = month(start);
-    const count = periodTrips.filter(t=>overlap(t,start,end)).length;
+    const count = tripStats.group(periodTrips.filter(t=>overlap(t,start,end))).length;
     const mini = button('','mini',()=>showMonth(start),label+'，'+count+' 趟旅行');
     const head = el('span','mini-head',label);
     if (count) head.append(el('small','',count+' 趟'));
@@ -408,7 +534,7 @@ const travel = (() => {
     const period = yearly ? '全年' : weekly ? '本周' : month(a);
     const summary = el('h3','side-heading',period+'行程');
     const entries = weekly ? exact : visible;
-    summary.append(el('span','',entries.length+' 趟'));
+    summary.append(el('span','',tripStats.group(entries).length+' 趟'));
     side.append(summary);
     if (!entries.length) empty(side,overlap({start:a,end:b},today(),today()) ? today() : a);
     for (const t of entries) side.append(tripRow(t,true));

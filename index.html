@@ -10,9 +10,10 @@
   <link rel="stylesheet" href="style.css?v=12">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="entry-guide.js?v=11"></script>
-  <link rel="stylesheet" href="travel.css?v=16">
+  <link rel="stylesheet" href="travel.css?v=17">
   <script defer src="holidays.js?v=13"></script>
-  <script defer src="travel.js?v=16"></script>
+  <script defer src="stats.js?v=17"></script>
+  <script defer src="travel.js?v=17"></script>
   <script defer src="app.js?v=15"></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
         <button data-page="map" aria-current="page">地图</button>
         <button data-page="trips">旅行记录</button>
         <button data-page="calendar">日历</button>
+        <button data-page="stats">统计</button>
       </nav>
       <div class="account"><span id="email"></span><button id="logout">退出</button></div>
     </header>
@@ -114,6 +116,13 @@
         </div>
         <button class="primary" id="new-trip">＋ 添加行程</button>
       </div>
+      <section id="stats-page" hidden>
+        <div class="stats-heading">
+          <h2>旅行统计</h2>
+          <select id="stats-year" aria-label="统计年份"></select>
+        </div>
+        <div id="stats-content"></div>
+      </section>
       <section id="trips-page" hidden>
         <div class="travel-filter">
           <div class="switch" id="trip-filter" role="group" aria-label="行程筛选">
