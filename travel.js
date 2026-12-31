@@ -48,7 +48,7 @@ const travel = (() => {
   function range(t, withYear = false) {
     const show = t.rough ? month : day;
     const prefix = withYear || year(t.start)!==year(t.end) ? year(t.start) : '';
-    if (t.single) return prefix + show(t.start) + t.single;
+    if (t.single && !t.rough) return prefix + show(t.start) + t.single;
     if (t.start===t.end || (t.rough && ym(t.start)===ym(t.end))) return prefix + show(t.start);
     return prefix + show(t.start) + ' 至 ' + (year(t.start)!==year(t.end) ? year(t.end) : '') + show(t.end);
   }
@@ -57,8 +57,7 @@ const travel = (() => {
   }
   function status(t) {
     if (t.end < today()) return '已结束';
-    if (t.rough) return '日期待定';
-    return t.start > today() ? '计划中' : '行程中';
+    return t.rough || t.start > today() ? '计划中' : '行程中';
   }
   function normalize(row, source) {
     const start = row.start_date || row.depart_uk_date || row.start || row.end;
@@ -230,7 +229,6 @@ const travel = (() => {
     if (t.code) heading.prepend(el('span','country-flag',flag(t.code)));
     const meta = el('div','trip-meta',range(t,!compact));
     if (!t.rough && !t.single) meta.append(' · '+days(t.start,t.end)+' 天');
-    if (t.rough && !compact) meta.append(' · 仅月份');
     info.append(heading,meta);
     if (!compact && t.note) info.append(el('p','trip-note',t.note));
     if (!compact && t.linked && t.linked.note && t.linked.note!==t.note) info.append(el('p','trip-note',t.linked.note));
@@ -238,8 +236,8 @@ const travel = (() => {
     if (!compact) actions.append(button('看日历','',()=>showMonth(t.start)));
     if (t.source==='own') actions.append(button('编辑','',()=>edit(t)));
     if (t.source==='map') actions.append(button('编辑足迹','',()=>openEditor(byCode.get(t.code))));
-    if (t.source==='ilr' || t.linked) actions.append(link('签证页 ↗','../uk-ilr-countdown/'));
-    row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)),actions);
+    row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)));
+    if (actions.childElementCount) row.append(actions);
     return row;
   }
   function empty(box, date) {
@@ -260,22 +258,8 @@ const travel = (() => {
       const [label,count] = {all:['全部',result.length],next:['近期计划',future.length],past:['已结束',past.length]}[b.dataset.filter];
       b.textContent = label+' '+count;
     }
-    if (filter!=='past' && future.length) {
-      box.append(el('h2','group-title','正在进行和即将出发'));
-      for (const t of future) box.append(tripRow(t));
-    }
-    if (filter!=='next') {
-      const byYear = new Map();
-      for (const t of past) {
-        const y = t.start.slice(0,4);
-        if (!byYear.has(y)) byYear.set(y,[]);
-        byYear.get(y).push(t);
-      }
-      for (const [y,entries] of byYear) {
-        box.append(el('h2','group-title',y+' 年 · 已完成 '+entries.length+' 趟旅行'));
-        for (const t of entries) box.append(tripRow(t));
-      }
-    }
+    if (filter!=='past') for (const t of future) box.append(tripRow(t));
+    if (filter!=='next') for (const t of past) box.append(tripRow(t));
     if (!box.childElementCount) {
       if (term) box.append(el('p','subtle','没有匹配的行程。'));
       else empty(box,now);
@@ -422,16 +406,16 @@ const travel = (() => {
       cal.append(head);
       for (let d=gridStart;d<=gridEnd;d=shift(d,7)) cal.append(renderWeek(d,events));
     }
-    const pending = visible.filter(t=>t.rough);
     const period = yearly ? '全年' : weekly ? '本周' : month(a);
     const summary = el('h3','side-heading',period+'行程');
     const entries = weekly ? exact : visible;
     summary.append(el('span','',entries.length+' 趟'));
     side.append(summary);
     if (!entries.length) empty(side,overlap({start:a,end:b},today(),today()) ? today() : a);
-    for (const t of exact) side.append(tripRow(t,true));
-    if (pending.length) {
-      side.append(el('h4','',weekly ? '相关月份 · 日期待定' : '只记了月份'));
+    for (const t of entries) side.append(tripRow(t,true));
+    if (weekly) {
+      const pending = visible.filter(t=>t.rough);
+      if (pending.length) side.append(el('h4','','同月其他行程'));
       for (const t of pending) side.append(tripRow(t,true));
     }
     const current = breaks.filter(t=>overlap(t,a,b));

@@ -513,8 +513,7 @@ function tripSummary(visits) {
   const { start, end } = visits[0];
   if (isMonth(start || end)) {
     const month = value => value.slice(0, 4) + '年' + Number(value.slice(5)) + '月';
-    if (!start) return month(end) + ' 返回';
-    if (!end || start === end) return month(start);
+    if (!start || !end || start === end) return month(start || end);
     return month(start) + ' 至 ' + month(end);
   }
   if (!start) return end + ' 返回';

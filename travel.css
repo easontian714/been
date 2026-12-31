@@ -13,7 +13,7 @@
 #period-controls { gap:4px; }
 #period-controls button, #close-trip { height:38px; min-width:38px; border-radius:9px; font-size:23px; }
 #period-controls #today { font-size:14px; padding-inline:10px; }
-#period-controls button:hover, #close-trip:hover, .trip-buttons button:hover, .trip-buttons a:hover, .text-action:hover,
+#period-controls button:hover, #close-trip:hover, .trip-buttons button:hover, .text-action:hover,
 #plan-here:hover, #related-trips button:hover { background:#e6eee8; }
 .switch { border-radius:11px; background:#e5eae4; padding:4px; }
 .switch button { color:#46615c; font-size:14px; min-height:34px; padding:6px 16px; border-radius:8px; white-space:nowrap; }
@@ -85,8 +85,8 @@ label.key::before { display:none; }
 #trip-search { width:min(320px,100%); }
 #itinerary { padding:0 26px 10px; }
 #itinerary > .subtle { margin-top:22px; }
-.group-title { font-size:16px; font-weight:650; color:var(--muted); padding:22px 0 12px; }
-.trip-item { padding:17px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto 170px; align-items:center; gap:20px; }
+#itinerary .trip-item:first-child { border-top:0; }
+.trip-item { padding:17px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto 150px; align-items:center; gap:20px; }
 .trip-item.focused { background:#e4f0e9; }
 .trip-info { min-width:0; overflow-wrap:anywhere; }
 .trip-info h3 { margin:0; font-size:18px; line-height:1.5; }
