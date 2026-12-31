@@ -112,6 +112,11 @@ async function connect(session) {
     userId = user.id;
     $('email').textContent = user.email;
     $('email').title = user.email;
+    const sahara = data.places.find(p => p.code === 'EH');
+    if (sahara && sahara.name !== '西撒哈拉') {
+      sahara.aliases = [...(sahara.aliases || []), sahara.name];
+      sahara.name = '西撒哈拉';
+    }
     places = data.places.sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region)
       || a.name.localeCompare(b.name, 'zh-CN'));
     for (const place of places) {
@@ -307,7 +312,7 @@ function render() {
   $('entry-filter').hidden = !exploring || typeof entryGuide !== 'function';
   if (typeof entryGuide !== 'function') $('entry-note').textContent = '入境参考暂时无法加载，仍可浏览足迹。';
   const filtered = exploring && !!$('entry-type').value;
-  document.body.classList.toggle('filtered', filtered);
+  document.body.classList.toggle('filtered', filtered || wishesOnly);
   $('scope-label').textContent = filtered ? '筛选结果' : wishesOnly ? '想去' : labels[view];
   $('total').textContent = region ? scope.length : active.filter(place => place.country).length;
   $('unit').textContent = region ? '个地点' : '个国家';
@@ -340,10 +345,11 @@ function render() {
     $('regions').append(button);
   }
   for (const place of places) {
-    const isActive = inChecklist(place) && matchesView(place);
+    // Checklist inclusion affects counts and directory rows, not travel status.
+    const isActive = matchesView(place);
     for (const shape of place.shapes) {
       shape.classList.toggle('marked', isActive);
-      shape.classList.toggle('wish', inChecklist(place) && (!exploring || isActive) && footprints.get(place.code)?.status === 'wish');
+      shape.classList.toggle('wish', (!exploring || isActive) && footprints.get(place.code)?.status === 'wish');
       shape.classList.toggle('dim', !!region && place.region !== region);
     }
   }
@@ -798,8 +804,9 @@ function updatePins() {
   if (!unit || !$('start-pin')) return;
   renderNames(unit);
   for (const dot of land.querySelectorAll('circle[data-code]')) {
-    const marked = dot.classList.contains('marked') || dot.classList.contains('wish');
     const place = byCode.get(dot.dataset.code);
+    const marked = (inChecklist(place) || footprints.has(place.code)) &&
+      (dot.classList.contains('marked') || dot.classList.contains('wish'));
     const local = inChecklist(place) && place.region === region && (view === 'visited' || matchesView(place));
     dot.classList.toggle('local', local);
     const radius = local ? (islandOffsets[place.code] ? 4 : 2.6) : marked ? 2.2 : 1.2;
@@ -822,7 +829,7 @@ function renderNames(unit) {
   group.replaceChildren();
   if (!region && view !== 'explore' && scale === 1) return;
   const offset = place => region && islandOffsets[place.code];
-  const candidates = places.filter(place => inChecklist(place) && (!region || place.region === region)
+  const candidates = places.filter(place => (inChecklist(place) || !place.small) && (!region || place.region === region)
     && (view === 'visited' || matchesView(place))
     && (offset(place) || place.area * unit * unit > 550 || unit > 6 || footprints.get(place.code)?.status === 'wish'));
   candidates.sort((a, b) => Number(!!offset(b)) - Number(!!offset(a)) || b.area - a.area);
@@ -832,7 +839,8 @@ function renderNames(unit) {
   for (const place of candidates) {
     const [dx, dy] = offset(place) || [0, 0];
     const x = place.x * unit + dx;
-    const y = place.y * unit + dy;
+    // Center the label inside the narrow middle of the mapped polygon.
+    const y = (place.code === 'EH' ? 219.8 : place.y) * unit + dy;
     const half = place.name.length * 6 + 7;
     if (occupied.some(box => Math.abs(box.y - y) < 22 && Math.abs(box.x - x) < box.half + half)) continue;
     if (dy) {

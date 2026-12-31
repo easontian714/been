@@ -64,7 +64,7 @@ const travel = (() => {
     const end = row.end_date || row.return_uk_date || row.end || start;
     const rough = row.month_only || start.length===7;
     const name = row.country.trim().toLowerCase();
-    const place = places.find(p => [p.name,p.en.toLowerCase(),p.code.toLowerCase()].includes(name));
+    const place = places.find(p => [p.name,p.en,p.code,...(p.aliases || [])].some(s=>s.toLowerCase()===name));
     const single=row.missing_date==='start' ? ' 返回' : row.missing_date==='end' ? ' 出发' : '';
     return {...row, source, code:place?.code, single, rough, start:rough?first(start):start, end:rough?last(end):end};
   }
