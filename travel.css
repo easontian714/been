@@ -86,7 +86,8 @@ label.key::before { display:none; }
 #itinerary { padding:0 26px 10px; }
 #itinerary > .subtle { margin-top:22px; }
 #itinerary .trip-item:first-child { border-top:0; }
-.trip-item { padding:17px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto 150px; align-items:center; gap:20px; }
+.trip-item { padding:17px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr) auto 88px; align-items:center; gap:20px; }
+.trip-item:not(:has(.trip-buttons)) { grid-template-columns:minmax(0,1fr) auto; }
 .trip-item.focused { background:#e4f0e9; }
 .trip-info { min-width:0; overflow-wrap:anywhere; }
 .trip-info h3 { margin:0; font-size:18px; line-height:1.5; }
@@ -150,6 +151,7 @@ label.key::before { display:none; }
   #trip-search { width:100%; }
   #itinerary { padding:0 14px 6px; }
   .trip-item { grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:4px; padding-bottom:6px; }
+  #itinerary .trip-item:not(:has(.trip-buttons)) { padding-bottom:17px; }
   .trip-buttons { grid-column:1/-1; }
   .year #calendar { grid-template-columns:repeat(2,minmax(0,1fr)); padding:5px; gap:2px; }
   .mini { padding:7px 3px; font-size:12px; }

@@ -233,7 +233,6 @@ const travel = (() => {
     if (!compact && t.note) info.append(el('p','trip-note',t.note));
     if (!compact && t.linked && t.linked.note && t.linked.note!==t.note) info.append(el('p','trip-note',t.linked.note));
     const actions = el('div','trip-buttons');
-    if (!compact) actions.append(button('看日历','',()=>showMonth(t.start)));
     if (t.source==='own') actions.append(button('编辑','',()=>edit(t)));
     if (t.source==='map') actions.append(button('编辑足迹','',()=>openEditor(byCode.get(t.code))));
     row.append(info,el('span','trip-state '+(t.end<today()?'past':'future'),status(t)));
