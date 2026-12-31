@@ -126,6 +126,12 @@ dialog::backdrop { background: #0b322f66; }
 #close { font-size: 24px; width: 40px; height: 40px; }
 #place-title { font-size: 23px; }
 #place-info { color: var(--muted); font-size: 14px; }
+.home-badge {
+  display: inline-block; vertical-align: middle; margin-left: 7px; padding: 1px 6px;
+  border-radius: 5px; color: #14594f; background: #d9ece5;
+  font-size: 11px; line-height: 17px; font-weight: 600; white-space: nowrap;
+}
+.regional .home-badge { margin-left: 5px; padding-inline: 5px; }
 .place .trip-date { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 3px; }
 #visit-details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 6px; }
 #visit-details h3 { margin: 0; font-size: 15px; }

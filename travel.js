@@ -82,6 +82,7 @@ const travel = (() => {
   }
   const copies=new Map();
   let priorPlaces=[];
+  const isHome=code=>priorPlaces.some(p=>p.code===code && p.is_home);
   function covered(code,v) {
     return (v.start || v.end) && copies.has(sourceKey(mapTrip(code,v)));
   }
@@ -183,13 +184,13 @@ const travel = (() => {
     const results = await Promise.allSettled([
       cloud.from('been_trips').select(fields).eq('user_id',userId),
       cloud.from('ilr_trips').select('id,country,cities,depart_uk_date,return_uk_date,note').eq('user_id',userId),
-      cloud.from('been_prior_places').select('code').eq('user_id',userId)
+      cloud.from('been_prior_places').select('code,is_home').eq('user_id',userId)
     ]);
     if (request !== loadId) return;
     const errors = [];
     results.forEach((r,i) => {
       if (r.status==='rejected' || r.value.error || !Array.isArray(r.value.data)) errors.push(['旅行计划','英国签证记录','历史目的地'][i]);
-      else if (i===2) priorPlaces=r.value.data.map(p=>p.code);
+      else if (i===2) priorPlaces=r.value.data;
       else if (i===1) imported = r.value.data;
       else plans = r.value.data;
     });
@@ -301,7 +302,7 @@ const travel = (() => {
     picker.replaceChildren(...[...years].sort().reverse().map(y=>new Option(y+'年',y)),new Option('全部年份','all'));
     if (selected==='all' || years.has(selected)) picker.value=selected;
     const period=picker.value==='all' ? '' : picker.value;
-    const stats=tripStats.summarize(groups,now,period,priorPlaces);
+    const stats=tripStats.summarize(groups,now,period,priorPlaces.map(p=>p.code));
     const {count,ranked,fresh,months,partial}=stats;
     if (!ranked.length) {
       box.append(el('p','stats-empty','还没有已出发的行程。'));
@@ -729,5 +730,5 @@ const travel = (() => {
     const prompt=editing.hasOriginal ? '放弃在 Been 的修改，恢复原记录？' : '删除「'+title(editing)+'」的这次行程？';
     if (confirm(prompt)) persist(true);
   };
-  return {start,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals};
+  return {start,clear,refresh,showRelated,rememberPage,mapVisits,keepOriginals,isHome};
 })();

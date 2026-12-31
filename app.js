@@ -412,6 +412,12 @@ function renderList() {
     const info = document.createElement('small');
     const { status, visits:rawVisits=[] } = footprints.get(place.code) || {};
     const visits=travel.mapVisits(place.code,rawVisits,true);
+    if (status === 'visited' && travel.isHome(place.code)) {
+      const home = document.createElement('span');
+      home.className = 'home-badge';
+      home.textContent = '常居地';
+      text.append(home);
+    }
     if ((exploring || overview) && status !== 'visited' && place.entryKeys.length) {
       const badges = document.createElement('span');
       badges.className = 'entry-badges';
