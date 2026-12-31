@@ -91,10 +91,9 @@ label.key::before { display:none; }
 .trip-info { min-width:0; overflow-wrap:anywhere; }
 .trip-info h3 { margin:0; font-size:18px; line-height:1.5; }
 .country-flag { margin-right:8px; }
-.trip-meta, .subtle, .trip-note, .origin-label { font-size:14px; color:#516d65; line-height:1.6; }
+.trip-meta, .subtle, .trip-note { font-size:14px; color:#516d65; line-height:1.6; }
 .trip-meta { margin-top:4px; }
 .trip-note { color:#294e48; margin-top:6px; white-space:pre-wrap; }
-.origin-label { font-size:12px; }
 .trip-state { font-size:12px; font-weight:600; padding:4px 8px; border-radius:6px; white-space:nowrap; }
 .future { color:#13584f; background:#d9ece5; }
 .past { color:#576862; background:#edf0ed; }

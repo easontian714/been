@@ -23,7 +23,6 @@ const travel = (() => {
   const days = (a,b) => (Date.parse(b)-Date.parse(a))/86400000 + 1;
   const overlap = (t,a,b) => t.start <= b && t.end >= a;
   const weekday = ['一','二','三','四','五','六','日'];
-  const sourceName = {map:'足迹地图',ilr:'英国签证页',own:'我的足迹'};
   let page, cursor, scale, filter, plans, imported, trips, editing, busy, loadId = 0;
   let hasLoaded, readError;
   function el(tag, cls, text) {
@@ -235,7 +234,6 @@ const travel = (() => {
     info.append(heading,meta);
     if (!compact && t.note) info.append(el('p','trip-note',t.note));
     if (!compact && t.linked && t.linked.note && t.linked.note!==t.note) info.append(el('p','trip-note',t.linked.note));
-    if (!compact) info.append(el('small','origin-label',t.linked?'我的足迹 · 英国签证页':sourceName[t.source]));
     const actions = el('div','trip-buttons');
     if (!compact) actions.append(button('看日历','',()=>showMonth(t.start)));
     if (t.source==='own') actions.append(button('编辑','',()=>edit(t)));
@@ -253,23 +251,35 @@ const travel = (() => {
     box.replaceChildren();
     const term = id('trip-search').value.trim().toLowerCase();
     const result = trips.filter(t => (title(t)+' '+(t.note || '')).toLowerCase().includes(term));
-    const future = result.filter(t => t.end>=today());
-    const past = result.filter(t => t.end<today()).reverse();
-    const groups = filter==='past' ? past : filter==='next' ? future : [...future,...past];
+    const now = today();
+    const future = result.filter(t => t.end>=now);
+    const past = result.filter(t => t.end<now).reverse();
     id('period').textContent = '旅行记录';
     for (const b of document.querySelectorAll('[data-filter]')) {
       b.setAttribute('aria-pressed',b.dataset.filter===filter);
       const [label,count] = {all:['全部',result.length],next:['近期计划',future.length],past:['已结束',past.length]}[b.dataset.filter];
       b.textContent = label+' '+count;
     }
-    let heading;
-    for (const t of groups) {
-      const key = t.end>=today() ? '正在进行和即将出发' : year(t.start);
-      if (key!==heading) box.append(el('h2','group-title',heading=key));
-      box.append(tripRow(t));
+    if (filter!=='past' && future.length) {
+      box.append(el('h2','group-title','正在进行和即将出发'));
+      for (const t of future) box.append(tripRow(t));
     }
-    if (!groups.length && term) box.append(el('p','subtle','没有匹配的行程。'));
-    else if (!groups.length) empty(box,today());
+    if (filter!=='next') {
+      const byYear = new Map();
+      for (const t of past) {
+        const y = t.start.slice(0,4);
+        if (!byYear.has(y)) byYear.set(y,[]);
+        byYear.get(y).push(t);
+      }
+      for (const [y,entries] of byYear) {
+        box.append(el('h2','group-title',y+' 年 · 已完成 '+entries.length+' 趟旅行'));
+        for (const t of entries) box.append(tripRow(t));
+      }
+    }
+    if (!box.childElementCount) {
+      if (term) box.append(el('p','subtle','没有匹配的行程。'));
+      else empty(box,now);
+    }
   }
   for (const b of document.querySelectorAll('[data-filter]')) b.onclick = () => {
     filter = b.dataset.filter;
